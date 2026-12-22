@@ -37,6 +37,8 @@ aside::-webkit-scrollbar{width:0}
 .brand{display:flex;align-items:center;gap:12px;padding:0 10px 28px}
 .logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--a1),var(--a2));display:grid;place-items:center;
   font-family:var(--serif);font-weight:700;font-size:20px;color:#fff;box-shadow:0 8px 24px -8px var(--a1)}
+.logo.img{background:none;overflow:hidden;box-shadow:0 8px 20px -10px rgba(0,0,0,.6)}
+.logo.img img{width:100%;height:100%;object-fit:cover;display:block}
 .brand b{font-family:var(--serif);font-size:19px;font-weight:600;letter-spacing:-.2px;display:block}
 .brand small{color:var(--muted);font-size:11.5px}
 nav{display:flex;flex-direction:column;gap:4px}

@@ -1,11 +1,11 @@
 /* Çevrimdışı çalışma: uygulama ve sözlük dosyaları ilk açılışta telefona kaydedilir.
    Yeni sürüm yayınlarken SURUM'u ve index.html'deki ?v= numarasını artır. */
-const SURUM = 'sozlugum-v3';
+const SURUM = 'sozlugum-v4';
 const DOSYALAR = [
   './', 'index.html', 'style.css', 'engine.js', 'app.js', 'ogren.js', 'manifest.webmanifest',
   'ders/gramer.js', 'ders/kelime.js', 'ders/okuma.js', 'ders/yds.js', 'ders/gunluk.js',
   'fonts/fonts.css', 'fonts/fraunces-latin.woff2', 'fonts/fraunces-latin-ext.woff2', 'fonts/inter-latin.woff2', 'fonts/inter-latin-ext.woff2',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png', 'icons/apple-touch-icon.png',
   'data/en.json', 'data/tr.json', 'data/ex.json',
 ];
 self.addEventListener('install', e => {
