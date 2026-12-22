@@ -1,6 +1,6 @@
 /* Çevrimdışı çalışma: uygulama ve sözlük dosyaları ilk açılışta telefona kaydedilir.
    Yeni sürüm yayınlarken SURUM'u ve index.html'deki ?v= numarasını artır. */
-const SURUM = 'sozlugum-v5';
+const SURUM = 'sozlugum-v6';
 const DOSYALAR = [
   './', 'index.html', 'style.css', 'engine.js', 'app.js', 'ogren.js', 'manifest.webmanifest',
   'ders/gramer.js', 'ders/kelime.js', 'ders/okuma.js', 'ders/yds.js', 'ders/gunluk.js',

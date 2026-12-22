@@ -397,14 +397,58 @@ function changed() {   // masaüstünde her değişiklikten sonra yedek dosyası
 }
 
 async function stats() {
-  const ws = await all('words'); const h = (await all('history')).length;
-  return { total: ws.length, learned: ws.filter(w => w.learned).length, history: h };
+  const ws = await all('words'), h = (await all('history')).length, t = dayKey();
+  return { total: ws.length, learned: ws.filter(w => w.learned).length, history: h, due: ws.filter(w => isDue(w, t)).length };
 }
-async function addWord(en, tr, note, details) {
+
+/* ------------------------------------------------------------------ aralıklı tekrar
+ * Her kelimenin bir aşaması (lv) ve tekrar günü (due) var. Bildikçe aralar uzar: 1 gün, 3 gün, 1 hafta, 2 hafta, 1 ay.
+ * 1 ay sonra da hatırlanırsa "öğrenildi" (sonra 3 ayda bir yoklanır). Bilemediğin ertesi gün yine gelir. */
+const SRS_DAYS = [1, 3, 7, 14, 30, 90], SRS_TOP = SRS_DAYS.length;   // lv 6 = öğrenildi
+const addDays = (k, n) => { const d = new Date(k + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
+const isDue = (w, t = dayKey()) => !w.due || w.due <= t;
+async function ensureSrs() {   // eski kelimeler: zayıflar bugün, gerisi günde 15'er; eskiden "öğrenildi" olanlar bir hafta içinde bir kez yoklanır
+  const t = dayKey(), ws = (await all('words')).filter(w => w.lv == null);
+  if (!ws.length) return 0;
+  ws.sort((a, b) => (a.streak || 0) - (b.streak || 0) || b.id - a.id);
+  let i = 0, j = 0;
+  for (const w of ws) {
+    if (w.learned) { w.lv = SRS_TOP - 1; w.due = addDays(t, 1 + (j++ % 7)); }
+    else { const k = w.streak || 0; w.lv = k >= 3 ? 2 : k >= 1 ? 1 : 0; w.due = addDays(t, Math.floor(i++ / 15)); }
+    await put('words', w);
+  }
+  return ws.length;
+}
+async function srsAnswer(id, ok) {
+  const w = await reqP((await st('words')).get(id)); if (!w) return null;
+  const t = dayKey(), first = w.rvd !== t, was = !!w.learned, lv0 = w.lv || 0;
+  if (ok) { w.correct = (w.correct || 0) + 1; w.streak = (w.streak || 0) + 1; }
+  else { w.wrong = (w.wrong || 0) + 1; w.streak = 0; }
+  let moved = false;
+  if (ok && first && isDue(w, t)) { w.lv = Math.min(lv0 + 1, SRS_TOP); w.due = addDays(t, SRS_DAYS[w.lv - 1]); moved = true; }   // günün ilk doğru cevabı aşama atlatır
+  if (!ok) { if (first) w.lv = Math.max(0, lv0 - 2); w.due = addDays(t, 1); moved = true; }   // bilemediğin yarın yine gelir
+  if (moved) w.learned = w.lv >= SRS_TOP ? 1 : 0;
+  w.rvd = t; w.last_review = now(); await put('words', w); Prog.track('rv');
+  return { lv: w.lv, due: w.due, moved, learnedNow: !was && !!w.learned, stats: await stats() };
+}
+const lookable = key => { const k = enKey(String(key || '').toLowerCase()); return !!(k && EN[k] && !FW[k]); };   // geçmişte "en" hep İngilizce kelime (Türkçe aramada da)
+async function lookupsPending(max = 8) {   // önceki günlerde (son 7 gün) baktığın, sözlüğünde olmayan, henüz sorulmamış kelimeler
+  const t = dayKey(), since = addDays(t, -7), lq = Prog.get().lq || {}, inDict = new Set((await all('words')).map(w => w.key));
+  const hs = (await all('history')).sort((a, b) => b.id - a.id), out = [], seen = new Set();
+  for (const h of hs) {
+    const d = String(h.looked_at || '').slice(0, 10); if (!d || d >= t) continue; if (d < since) break;
+    if (seen.has(h.key)) continue; seen.add(h.key);
+    if (inDict.has(h.key) || lq[h.key] || !lookable(h.key)) continue;
+    out.push({ en: h.en, tr: h.tr, key: h.key, day: d, src: h.src || 'en' }); if (out.length >= max) break;
+  }
+  return out;
+}
+const minsAgo = s => (Date.now() - new Date(String(s).replace(' ', 'T')).getTime()) / 60000;
+async function addWord(en, tr, note, details, auto) {
   const key = en.toLowerCase();
   const old = await getByKey('words', key);
   const d = details || {};
-  const rec = Object.assign(old || { added_at: now(), learned: 0, correct: 0, wrong: 0, streak: 0, last_review: null }, {
+  const rec = Object.assign(old || { added_at: now(), learned: 0, correct: 0, wrong: 0, streak: 0, last_review: null, lv: 0, due: dayKey(), auto: auto ? 1 : 0 }, {
     word: en, key, meaning: tr || (old && old.meaning) || '',
     alts: d.alts || (old && old.alts) || [], examples: (d.examples && d.examples.length ? d.examples : (old && old.examples)) || [],
     phonetic: d.phonetic || (old && old.phonetic) || '', definition: d.definition || (old && old.definition) || '',
@@ -434,6 +478,7 @@ async function importJSON(text, merge = true) {
   if (d.ad && !Settings.get('ad')) Settings.set('ad', d.ad);
   if (Array.isArray(d.history) && !(await all('history')).length)
     for (const h of d.history) { const r = Object.assign({}, h, { key: String(h.en || '').toLowerCase() }); delete r.id; await put('history', r); }
+  await ensureSrs();
   return n;
 }
 async function migrateLegacy() {   // eski bilgisayar sürümündeki (sozluk.db) kelimeleri bir kez taşı
@@ -634,6 +679,27 @@ function meanQ(tg, list, dir, same) {   // anlam sorusu: EN → TR ya da TR → 
     ? { t: 'mc', s: `“${tg.w}” kelimesinin anlamı hangisi?`, o: o.map(x => shortM(x.m)), a: o.indexOf(tg), say: tg.w, tw: tg.w, id: `m:${tg.w}`, u: '_gen', e: `*${tg.w}* = ${tg.m}` }
     : { t: 'mc', s: `“${shortM(tg.m)}” İngilizcesi hangisi?`, o: o.map(x => x.w), a: o.indexOf(tg), tw: tg.w, id: `t:${tg.w}`, u: '_gen', e: `*${tg.w}* = ${tg.m}` };
 }
+/* ---- aralıklı tekrar soruları: kelimenin aşamasına göre zorlaşır (seç → cümlede kullan → yaz) */
+function dictPool(key, n = 40) {   // şık için sözlükten aynı türde, benzer zorlukta kelimeler
+  const k = enKey(String(key).toLowerCase()), p = (k && posOf(k)) || 'isim', r = k ? rankOf(k) : 3000;
+  const b = (gx().buckets.get(p + '|base') || []).filter(x => x[2] >= r / 3 && x[2] <= Math.max(r * 3, 3000));
+  return mix(b).slice(0, n).map(x => ({ w: x[1], m: firstTr(x[1]) })).filter(x => x.m && x.w !== k);
+}
+function typeQ(w) {   // Türkçesinden İngilizcesini yaz; ilk harf ipucu
+  const k = norm(w.word), m = shortM(w.meaning || firstTr(enKey(k.toLowerCase()) || ''));
+  return { t: 'yaz', s: `“${m}” İngilizcesi ne?`, m, a: [k], hint: k.split(' ').map(x => x[0] + x.slice(1).replace(/[A-Za-z]/g, '_')).join(' '),
+    say: k, tw: k, id: 'y:' + k, e: `*${k}* = ${w.meaning || m}` };
+}
+function srsQ(w, words) {
+  const lv = w.lv || 0, tg = { w: w.word, m: w.meaning || firstTr(enKey(w.word.toLowerCase()) || '') };
+  const mine = words.filter(x => x.meaning && x.id !== w.id).map(x => ({ w: x.word, m: x.meaning }));
+  const M = new Map(words.filter(x => x.meaning).map(x => [x.word.toLowerCase(), x.meaning]));
+  let st = 3, q = lv >= 4 ? typeQ(w) : null;   // 0: anlamını seç · 1: İngilizcesini seç · 2-3: cümlede boşluk · 4+: yaz
+  if (!q && lv >= 2) { q = vocabQ(tg, new Set(), new Set([...M.keys()].filter(l => EN[l])), M, null); st = 2; }
+  if (!q) { q = meanQ(tg, mine.concat(dictPool(w.word)), lv === 0 ? 'en' : 'tr', null); st = 1; }
+  if (!q) { q = typeQ(w); st = 3; }
+  return Object.assign(q, { stage: st, stageAd: st === 3 ? 'Yazarak hatırla' : st === 2 ? 'Cümlede kullan' : q.id.startsWith('t:') ? 'İngilizcesini seç' : 'Anlamını seç' });
+}
 function gramQ(kind, seen) {   // am/is/are, edat, bağlaç… gerçek cümlede
   const G = GROUPS[kind]; if (!G) return null;
   const { by } = gx(), pool = G.neg && Math.random() < 0.3 ? G.neg : G.w;
@@ -752,6 +818,7 @@ window.Backend = {
     await dataReady;
     let desk = null;
     if (DESKTOP) { await pyReady; if (py) { desk = await py.init(); await migrateLegacy(); } }
+    await ensureSrs();
     const hist = (await all('history')).sort((a, b) => b.id - a.id);
     const seen = new Set(), recent = [];
     for (const h of hist) { if (seen.has(h.key)) continue; seen.add(h.key); recent.push({ en: h.en, tr: h.tr }); if (recent.length >= 8) break; }
@@ -777,10 +844,20 @@ window.Backend = {
     if (DESKTOP) { await pyReady; if (py) { const url = await py.speak(text, !!slow); if (url) return url; } }
     await webSpeak(text, slow); return null;
   },
-  async log(en, tr) {
+  async log(en, tr, src) {   // src: 'en' | 'tr' (hangi yönde arandı) — aynı kelimeye 30 dakikadan uzun arayla ikinci kez bakınca sözlüğe kendiliğinden eklenir
+    const key = en.toLowerCase(), before = await reqP((await st('history')).index('key').getAll(key));
     const h = (await all('history')).sort((a, b) => b.id - a.id)[0];
-    if (!h || h.key !== en.toLowerCase()) await put('history', { en, tr, looked_at: now(), key: en.toLowerCase() });
-    return stats();
+    if (!h || h.key !== key) await put('history', { en, tr, looked_at: now(), key, src: src || '' });
+    let autoAdded = null;
+    if (lookable(key) && before.some(x => minsAgo(x.looked_at) >= 30) && !(Prog.get().na || {})[key] && !(await getByKey('words', key))) {
+      const d = cache.get('g:' + key) || cache.get(key) || await lookupOffline(en);
+      await addWord(en, tr || d.tr, '', d.src === 'tr' ? null : d, true); autoAdded = en;
+    }
+    return Object.assign(await stats(), { autoAdded });
+  },
+  async undo_auto(en) {   // "geri al": sil ve bu kelimeyi bir daha kendiliğinden ekleme
+    const key = en.toLowerCase(), w = await getByKey('words', key); if (w) await del('words', w.id);
+    const d = Prog.get(), t = Prog.day(); (d.na = d.na || {})[key] = 1; if (w && t.add) t.add--; Prog.save(); return stats();
   },
   async add_word(en, tr, note) {
     const k = norm(en).toLowerCase();
@@ -796,7 +873,11 @@ window.Backend = {
   },
   async update_word(id, meaning, note) { const w = await reqP((await st('words')).get(id)); w.meaning = meaning; w.note = note; await put('words', w); return true; },
   async delete_word(id) { await del('words', id); return stats(); },
-  async set_learned(id, v) { const w = await reqP((await st('words')).get(id)); w.learned = v ? 1 : 0; if (!v) w.streak = 0; await put('words', w); return stats(); },
+  async set_learned(id, v) {   // elle "öğrendim": 3 ay sonra bir yoklama · "tekrar çalış": baştan, bugün
+    const w = await reqP((await st('words')).get(id)), t = dayKey();
+    Object.assign(w, v ? { learned: 1, lv: SRS_TOP, due: addDays(t, SRS_DAYS[SRS_TOP - 1]) } : { learned: 0, lv: 0, streak: 0, due: t });
+    await put('words', w); return stats();
+  },
   async refresh_examples(id) {
     const w = await reqP((await st('words')).get(id));
     await exReady();
@@ -819,22 +900,34 @@ window.Backend = {
     return rows.slice(0, 300);
   },
   async clear_history() { await reqP((await st('history', 'readwrite')).clear()); changed(); return stats(); },
-  async review_next(includeLearned, lastId) {
-    let pool = (await all('words')).filter(w => includeLearned || !w.learned);
-    if (!pool.length) return null;
-    if (pool.length > 1 && lastId != null) pool = pool.filter(w => w.id !== lastId);
-    const ws = pool.map(w => Math.max(0.3, 1 + 2 * w.wrong - w.streak));
-    let r = Math.random() * ws.reduce((a, b) => a + b, 0);
-    for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r <= 0) return pool[i]; }
-    return pool[pool.length - 1];
+  SRS_TOP, SRS_DAYS,
+  async srs_session(mode = 'due') {   // due: bugün sorulacaklar (gecikenler önce) · extra: vakti gelmemişlerden en zayıf 10 kelime
+    await ensureSrs();
+    const t = dayKey(), ws = await all('words'), fut = ws.filter(w => !isDue(w, t)).map(w => w.due).sort();
+    const info = { total: ws.length, tomorrow: fut.filter(d => d === addDays(t, 1)).length, next: fut[0] || null };
+    if (mode === 'due') return Object.assign(info, { ids: ws.filter(w => isDue(w, t)).sort((a, b) => String(a.due || '').localeCompare(String(b.due || '')) || (a.lv || 0) - (b.lv || 0) || a.id - b.id).map(w => w.id) });
+    const sc = w => (w.lv || 0) * 2 - (w.wrong || 0) + Math.random() * 3;
+    return Object.assign(info, { ids: ws.filter(w => !isDue(w, t)).sort((a, b) => sc(a) - sc(b)).slice(0, 10).map(w => w.id) });
   },
-  async review_answer(id, ok) {
-    const w = await reqP((await st('words')).get(id));
-    let became = false;
-    if (ok) { w.correct++; w.streak++; if (w.streak >= LEARN_STREAK && !w.learned) { w.learned = 1; became = true; } }
-    else { w.wrong++; w.streak = 0; w.learned = 0; }
-    w.last_review = now(); await put('words', w); Prog.track('rv');
-    return { learnedNow: became, streak: w.streak, stats: await stats() };
+  async srs_q(id) { await exReady(); const ws = await all('words'), w = ws.find(x => x.id === id); return w ? { w, q: srsQ(w, ws) } : null; },
+  srs_answer: srsAnswer,
+  async lookups_pending() { await dataReady; return lookupsPending(8); },
+  async lookups_set() {   // önceki günlerde baktığın kelimelerden "anlamı ne?" soruları
+    await exReady();
+    const items = await lookupsPending(8), yest = addDays(dayKey(), -1);
+    const mine = (await all('words')).filter(x => x.meaning).map(x => ({ w: x.word, m: x.meaning })), qs = [];
+    for (const it of items) {
+      const k = enKey(it.key) || it.key, m = it.tr || firstTr(k);
+      const q = meanQ({ w: it.en, m }, mine.concat(dictPool(k)), it.src === 'tr' ? 'tr' : 'en', null);   // Türkçesinden aradıysan İngilizcesini sor
+      if (q) qs.push(Object.assign(q, { lk: it.en, lm: m, id: 'b:' + it.key }));
+    }
+    return { items, qs, label: items.length && items.every(x => x.day === yest) ? 'Dün baktığın kelimeler' : 'Son günlerde baktığın kelimeler' };
+  },
+  lookups_done(words) {   // soruldu: bir daha sorma (30 günden eskileri temizle)
+    const d = Prog.get(), lq = d.lq = d.lq || {}, t = dayKey(), old = addDays(t, -30);
+    for (const w of words) lq[String(w).toLowerCase()] = t;
+    for (const k in lq) if (lq[k] < old) delete lq[k];
+    Prog.save();
   },
   async csv() {
     const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';

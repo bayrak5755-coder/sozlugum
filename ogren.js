@@ -121,7 +121,13 @@ document.addEventListener('click', e => {
   const c = e.target.closest('.uc'); if (c) return openUnit(unitById(c.dataset.u));
   const s = e.target.closest('[data-sp]'); if (s) return special(s.dataset.sp);
 });
+async function bakSet() {
+  const L = await api.lookups_set(), t = api.day();
+  if (!L.qs.length) { t.bk = 1; api.progSave(); window.onTrack('bk'); go('today'); return toast(L.items.length ? 'Bu kelimelerden soru çıkmadı' : 'Sorulacak kelime kalmadı — hepsi sözlüğünde ya da soruldu'); }
+  openSet({ id: '_bak', ad: L.label, lead: 'Hatırlıyor musun? Bilemediklerini sonunda tek dokunuşla sözlüğüne eklersin', qs: L.qs, mode: 'bak' });
+}
 function special(k) {
+  if (k === 'bak') return bakSet();
   if (k === 'gun') return openSet({ id: '_gun', ad: 'Günün 5 sorusu', lead: new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }) + ' · iki telefonda da aynı sorular', qs: gunSorulari(), mode: 'gun' });
   if (k === 'deneme') return openSet({ id: '_deneme', ad: 'Deneme sınavı', lead: 'Orta + YDS karışık · süre tutuluyor', qs: shuffle(pool(u => u.sev >= 2)).slice(0, 20), mode: 'deneme' });
   if (k === 'yanlis') {
@@ -244,14 +250,14 @@ function qHTML(q, i) {
 
 /* ---------------- cevaplar: anında doğru/yanlış */
 document.addEventListener('click', e => {
-  if (!S) return;
+  if (!S || !e.target.closest('#l-view')) return;   // Tekrar sayfasının kendi soruları var
   const opt = e.target.closest('.opt'); if (opt) { const qe = opt.closest('.q'); return answerMC(qe, +opt.dataset.j); }
   const chk = e.target.closest('.q .chk'); if (chk) return answerText(chk.closest('.q'));
   const skip = e.target.closest('.q .skip'); if (skip) return answerText(skip.closest('.q'), true);
   const fl = e.target.closest('.q .flip-ok'); if (fl) return flipOk(fl.closest('.q'));
 });
 document.addEventListener('keydown', e => {
-  if (!S || e.key !== 'Enter' || !e.target.closest('.q .yaz')) return;
+  if (!S || e.key !== 'Enter' || !e.target.closest('#l-view .q .yaz')) return;
   if (e.target.tagName === 'TEXTAREA' && e.shiftKey) return;
   e.preventDefault(); answerText(e.target.closest('.q'));
 });
@@ -308,7 +314,7 @@ function noteMistake(q, ok) {
 }
 function record(q, ok) {
   S.ans++; if (ok) S.ok++;
-  noteMistake(q, ok);
+  if (S.mode !== 'bak') noteMistake(q, ok);   // baktığın kelimeler "Yanlışlarım"a girmez; sonunda sözlüğe eklenebilir
   api.track('q'); if (ok) api.track('ok');
   updCount();
   if (S.ans >= S.qs.length) finish();
@@ -329,6 +335,7 @@ function finish(again) {
     api.progSave(); window.onTrack && window.onTrack('fin');
   } else if (S.mode === 'gun') { api.day().gun = `${S.ok}/${n}`; api.progSave(); }
   const wrong = S.qs.filter((q, i) => !$(`.q[data-i="${i}"]`).classList.contains('ok'));
+  if (S.mode === 'bak') return finishBak(wrong);
   const msg = pct === 100 ? 'Kusursuz!' : pct >= 80 ? 'Çok iyi!' : pct >= 60 ? 'İyi gidiyorsun' : 'Biraz daha tekrar';
   const idx = S.unit ? D.units.indexOf(S.unit) : -1, next = idx >= 0 ? D.units.slice(idx + 1).find(u => u.tur === S.unit.tur) : null;
   $('#u-res').innerHTML = `<div class="card res">
@@ -352,6 +359,25 @@ function finish(again) {
   b('#r-home') && (b('#r-home').onclick = renderHome);
   if (!again) setTimeout(() => $('#u-res').scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
 }
+function finishBak(wrong) {
+  const n = S.qs.length, t = api.day();
+  if (!t.bk) { t.bk = 1; api.lookups_done(S.qs.map(q => q.lk)); api.progSave(); window.onTrack && window.onTrack('bk'); }
+  const ws = wrong.map(q => ({ en: q.lk, tr: q.lm }));
+  $('#u-res').innerHTML = `<div class="card res bak-res">
+    <div class="ring" style="--p:${Math.round(100 * S.ok / n)}"><b>${S.ok}/${n}</b></div>
+    <div><h3>${ws.length ? (S.ok ? 'Bazıları aklında kalmış' : 'Hiçbiri aklında kalmamış') : 'Hepsini hatırladın!'}</h3>
+    <p>${ws.length ? `Bilemediğin ${ws.length} kelimeyi sözlüğüne ekle; zamanı gelince Tekrar'da sorayım.` : 'Bu kelimeler aklında kalmış. Sözlüğe eklemeye gerek yok.'}</p>
+    ${ws.length ? `<div class="bak-w">${ws.map(w => `<span class="chip"><b>${esc(w.en)}</b> <i>${esc(w.tr)}</i></span>`).join('')}</div>` : ''}
+    <div class="btn-row">${ws.length ? `<button class="btn pri" id="bak-add">${ic('plus')}${ws.length === 1 ? 'Sözlüğüme ekle' : `${ws.length} kelimeyi sözlüğüme ekle`}</button>` : ''}
+      <button class="btn ghost" id="bak-home">Bugün'e dön</button></div></div></div>`;
+  $('#bak-home').onclick = () => go('today');
+  $('#bak-add') && ($('#bak-add').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true;
+    let st = null; for (const w of ws) st = await api.add_word(w.en, w.tr, '');
+    setStats(st); b.outerHTML = `<span class="btn ok">${ic('check')}Eklendi — Tekrar'da sorulacak</span>`; toast(`${ws.length} kelime sözlüğüne eklendi`);
+  });
+  setTimeout(() => $('#u-res').scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
+}
 async function shareText(text) {
   if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text); toast('Mesaj kopyalandı — WhatsApp\'a yapıştırabilirsin'); } catch (e) { toast(text); }
@@ -361,10 +387,17 @@ async function shareText(text) {
 const HEDEF = { hafif: { rv: 5, q: 8, read: 1 }, normal: { rv: 10, q: 15, read: 1 }, yogun: { rv: 20, q: 30, read: 2 } };
 async function tasks() {
   const h = HEDEF[api.getSetting('hedef', 'normal')] || HEDEF.normal, t = api.day();
-  if (!t.mod) { const s = await api.stats(); t.mod = s.total - s.learned >= 3 ? 'rv' : 'add'; api.progSave(); }
+  if (t.dueN == null) {   // günün başında bir kez: bugün kaç kelimenin tekrar günü geldi, önceki günlerde baktığın kaç kelime var
+    const s = await api.stats(), L = await api.lookups_pending(), y = api.dayKey(new Date(Date.now() - 864e5));
+    t.dueN = s.due || 0; t.bkN = L.length; t.bkL = L.length && L.every(x => x.day === y) ? 'Dün baktığın kelimeler' : 'Son günlerde baktığın kelimeler';
+    if (!t.mod || t.mod === 'rv' || !t.add) t.mod = t.dueN ? 'rv' : 'add';   // kelime eklemeye başlanmışsa günün görevi değişmesin
+    api.progSave();
+  }
+  const rvH = Math.min(h.rv, t.dueN || 0);
   return [
-    t.mod === 'rv' ? { k: 'rv', ad: 'Kelime tekrarı', ac: `Sözlüğündeki kelimelerden ${h.rv} kart`, n: t.rv || 0, h: h.rv, to: 'review', i: 'cards' }
+    t.mod === 'rv' && rvH ? { k: 'rv', ad: 'Bugünkü tekrar', ac: t.dueN > rvH ? `Tekrar günü gelen ${t.dueN} kelimeden en az ${rvH} tanesi` : `Tekrar günü gelen ${t.dueN} kelime`, n: t.rv || 0, h: rvH, to: 'review', i: 'cards' }
       : { k: 'add', ad: 'Sözlüğüne kelime ekle', ac: 'Aklında kalmayan 3 kelime bul ve ekle', n: t.add || 0, h: 3, to: 'translate', i: 'plus' },
+    ...(t.bkN ? [{ k: 'bk', ad: t.bkL, ac: t.bk ? 'Yaptın' : `${t.bkN} kelime — hatırlıyor musun?`, n: t.bk ? 1 : 0, h: 1, to: 'bak', i: 'clock' }] : []),
     { k: 'q', ad: 'Alıştırma çöz', ac: `${h.q} soru — istediğin konudan`, n: t.q || 0, h: h.q, to: 'learn', i: 'pen' },
     { k: 'read', ad: 'Okuma parçası', ac: h.read > 1 ? `${h.read} parça oku, soruları çöz` : 'Bir parça oku, soruları çöz', n: t.read || 0, h: h.read, to: 'okuma', i: 'book' },
     { k: 'gun', ad: 'Günün 5 sorusu', ac: t.gun ? `${t.gun} doğru yaptın` : 'İkinizde de aynı sorular', n: t.gun ? 1 : 0, h: 1, to: 'gun', i: 'star' },
@@ -436,6 +469,7 @@ document.addEventListener('click', e => {
   const to = b.dataset.to;
   if (to === 'gk') return $('#t-wod').scrollIntoView({ behavior: 'smooth', block: 'center' });
   if (to === 'gun') { go('learn'); return special('gun'); }
+  if (to === 'bak') { if (b.classList.contains('ok')) return; go('learn'); return special('bak'); }
   if (to === 'okuma') { go('learn'); lSev = 0; renderHome(); const s = $('#ls-okuma'); s && setTimeout(() => s.scrollIntoView({ behavior: 'smooth' }), 60); return; }
   go(to);
 });
