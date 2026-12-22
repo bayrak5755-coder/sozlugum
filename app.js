@@ -6,9 +6,11 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const ic = n => `<svg><use href="#i-${n}"/></svg>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dec = (() => { const t = document.createElement('textarea'); return s => { t.innerHTML = s; return t.value; }; })();
+const SURUM_NO = ((document.currentScript && /[?&]v=(\d+)/.exec(document.currentScript.src)) || [])[1] || '';   // index.html'deki ?v=
 let ST = { settings: {}, learnStreak: 5 }, cur = null, curFor = '', rid = 0, typeT = null, logT = null;
 
 if (api.DESKTOP) document.body.classList.add('desktop');
+{ const sv = document.getElementById('surum'); if (sv && SURUM_NO) sv.textContent = `Uygulama sürümü ${SURUM_NO}`; }
 if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.body.classList.add('standalone');
 
 /* iPhone ana ekran uygulamasında iOS'un bilinen hatası (WebKit 237961, 254868, 313800): klavye açılıp kapanınca, uygulamaya
@@ -23,6 +25,7 @@ if (navigator.standalone === true && /iPhone|iPod/.test(navigator.userAgent)) {
   const onar = () => {
     if (yaziyor() || eksik() <= 20 || bosuna >= 3) return olc();
     const m = $('#main'), y = m ? m.scrollTop : 0, b = document.body;
+    scrollTo(0, 0);   // klavye sayfayı yukarı kaydırıp bırakmışsa geri al
     b.style.display = 'none'; void b.offsetHeight; b.style.display = '';   // sayfa yüksekliği bir anlığına sıfırlanır → iOS yeniden ölçer
     if (m) m.scrollTop = y;
     setTimeout(() => { bosuna = eksik() > 20 ? bosuna + 1 : 0; olc(); }, 260);
@@ -81,7 +84,16 @@ document.addEventListener('click', e => {
   $('#dict-info').textContent = 'Sözlük bu cihazda: ~48.000 İngilizce, ~43.000 Türkçe kelime, ~40.000 örnek cümle ve ~14.000 kelimenin eş anlamlıları. İnternet olmadan çalışır.';
   if (api.DESKTOP) { go('translate'); $('#q').focus(); } else go('today');
   netStatus();
-  if ('serviceWorker' in navigator && !api.DESKTOP && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !api.DESKTOP && location.protocol === 'https:') {
+    const vardi = !!navigator.serviceWorker.controller;   // ilk kurulumda yenileme yok
+    navigator.serviceWorker.addEventListener('controllerchange', () => {   // yeni sürüm indi
+      if (!vardi || window.__yenilendi) return; window.__yenilendi = true;
+      const a = document.activeElement;
+      if (performance.now() < 30000 && !(a && a.matches && a.matches('input,textarea,select'))) location.reload();   // açılışın hemen ardından: hemen geç
+      else toast('Yeni sürüm hazır — uygulamayı kapatıp açınca gelecek');
+    });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 })();
 function bindToggle(sel, key) { const el = $(sel); el.checked = !!ST.settings[key]; el.onchange = () => { ST.settings[key] = el.checked; api.set_setting(key, el.checked); }; }
 function applyTheme(t) { document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#0a0c11' : '#f5f3ee'; }

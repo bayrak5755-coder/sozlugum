@@ -366,6 +366,8 @@ body.standalone #install-card{display:none}
   main{grid-row:1;padding-top:var(--safe-t)}
   /* alt menü: ev çubuğunun hemen üstünde dursun (iPhone uygulamalarındaki gibi); iOS altta boş şerit bırakırsa şerit de menü renginde görünsün */
   html{background:var(--panel)}
+  body{background:var(--panel)}   /* iOS şeridi body'nin rengiyle boyar: menüyle aynı renk olsun */
+  main{background:var(--bg);background-image:var(--glow)}   /* sayfanın kendi zemini artık main'de */
   html,body{overscroll-behavior:none}
   aside{grid-row:2;flex-direction:row;padding:6px 6px max(6px,calc(var(--safe-b) - 2px));border-right:0;border-top:1px solid var(--line);overflow:visible;
     background:var(--panel)}

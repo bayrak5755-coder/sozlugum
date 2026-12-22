@@ -1,18 +1,37 @@
 /* Çevrimdışı çalışma: uygulama ve sözlük dosyaları ilk açılışta telefona kaydedilir.
-   Yeni sürüm yayınlarken SURUM'u ve index.html'deki ?v= numarasını artır. */
-const SURUM = 'sozlugum-v6';
-const DOSYALAR = [
+   Yeni sürüm yayınlarken SURUM'u ve index.html'deki ?v= numarasını artır: telefon yalnız UYGULAMA dosyalarını (~350 KB) yeniden indirir.
+   Sözlük verisi, yazı tipleri ve simgeler (BUYUK, ~14 MB) ayrı önbellekte (VERI) durur, güncellemede yeniden inmez.
+   Bunlardan biri değişirse VERI'yi artır ve ESKI_TASI'yı null yap (yoksa eski sürüm önbelleğinden eski dosya kopyalanır). */
+const SURUM = 'sozlugum-v7';
+const VERI = 'sozlugum-veri-1';
+const ESKI_TASI = /^sozlugum-v\d+$/;   // ayrılmadan önceki (her şey bir arada) önbellekler: büyük dosyaları buradan kopyala
+const UYGULAMA = [
   './', 'index.html', 'style.css', 'engine.js', 'app.js', 'ogren.js', 'manifest.webmanifest',
   'ders/gramer.js', 'ders/kelime.js', 'ders/okuma.js', 'ders/yds.js', 'ders/gunluk.js',
+];
+const BUYUK = [
   'fonts/fonts.css', 'fonts/fraunces-latin.woff2', 'fonts/fraunces-latin-ext.woff2', 'fonts/inter-latin.woff2', 'fonts/inter-latin-ext.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png', 'icons/apple-touch-icon.png',
   'data/en.json', 'data/tr.json', 'data/ex.json', 'data/syn.json',
 ];
+const taze = f => new Request(f, { cache: 'reload' });   // tarayıcının kendi önbelleğini atla: hep yayındaki dosya
+
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SURUM).then(c => c.addAll(DOSYALAR)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    await (await caches.open(SURUM)).addAll(UYGULAMA.map(taze));
+    const veri = await caches.open(VERI);
+    const eskiler = ESKI_TASI ? (await caches.keys()).filter(k => ESKI_TASI.test(k) && k !== SURUM) : [];
+    for (const f of BUYUK) {
+      if (await veri.match(f)) continue;
+      let r = null;
+      for (const k of eskiler) if ((r = await (await caches.open(k)).match(f))) break;   // önceki sürümde var: yeniden indirme
+      await (r ? veri.put(f, r) : veri.add(taze(f)));
+    }
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SURUM).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SURUM && k !== VERI).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
