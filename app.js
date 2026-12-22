@@ -152,8 +152,8 @@ async function updateSugg(t) {
   sItems = items; sIdx = -1;
   const low = t.toLowerCase();
   sugg.innerHTML = items.map((it, i) => {
-    const w = it.w, n = w.toLowerCase().startsWith(low) || w.toLocaleLowerCase('tr-TR').startsWith(t.toLocaleLowerCase('tr-TR')) ? t.length : 0;
-    return `<div class="si" data-i="${i}"><span class="sw2"><b>${esc(w.slice(0, n))}</b>${esc(w.slice(n))}</span>
+    const w = it.w, n = it.fz ? 0 : w.toLowerCase().startsWith(low) || w.toLocaleLowerCase('tr-TR').startsWith(t.toLocaleLowerCase('tr-TR')) ? t.length : 0;
+    return `${it.fz && i === 0 ? '<div class="sh">Bunu mu demek istedin?</div>' : ''}<div class="si" data-i="${i}"><span class="sw2"><b>${esc(w.slice(0, n))}</b>${esc(w.slice(n))}</span>
       <span class="sm">${esc(it.tr)}</span><span class="lg">${it.lang === 'en' ? 'EN' : 'TR'}</span></div>`;
   }).join('');
   if (document.activeElement === q) search.classList.add('open');
@@ -205,6 +205,7 @@ function renderEmpty() {
       <button class="linkbtn" data-go="history">${ic('clock')}Tüm geçmiş</button></div>` : ''}
   </div>`;
 }
+const dymHTML = r => r.dym && r.dym.length ? `<div class="dym"><span>Bunu mu demek istedin?</span>${r.dym.map(x => `<button class="chip dy" data-look="${esc(x.w)}"><b>${esc(x.w)}</b>${x.tr ? `<i>${esc(x.tr)}</i>` : ''}</button>`).join('')}</div>` : '';
 function renderResult(r, pending) {
   const noteVal = $('#note') && curFor === q.value.trim() ? $('#note').value : null;
   const srcLbl = r.offline ? 'çevrimdışı sözlük' : 'Google ile';
@@ -212,6 +213,7 @@ function renderResult(r, pending) {
     $('#out').innerHTML = `<div class="card result">
       <div class="dir"><i></i>${r.src === 'tr' ? 'Türkçe' : 'İngilizce'}</div>
       <div class="hw"><h2>${esc(r.en)}</h2>${r.src !== 'tr' ? `<button class="speak" data-say="${esc(r.en)}" aria-label="Dinle">${ic('vol')}</button>` : ''}</div>
+      ${dymHTML(r)}
       ${pending ? `<div class="loading-line"><span class="dotspin"></span>İnternetten aranıyor…</div>` :
         `<div class="alert info">${ic('wifi')}${navigator.onLine || api.DESKTOP ? 'Bu ifade sözlükte yok ve şu an çevrilemedi.' : 'Bu ifade çevrimdışı sözlükte yok. İnternet olunca tam çevirisi gelir.'}</div>`}
       ${r.words && r.words.length && r.src !== 'tr' ? `<div class="sect"><h3>Kelime kelime</h3><div class="wordline">${wrapWords(r.en)}</div><div class="hint">${ic('star')}Kelimelere dokun, anlamlarını gör.</div></div>` : ''}
@@ -232,6 +234,7 @@ function renderResult(r, pending) {
   else if (r.lookCount >= 2) alert = `<div class="alert warn">${ic('alert')}Bu kelimeye ${r.lookCount} kez baktın — aklında kalmıyor gibi, sözlüğe ekleyelim mi?</div>`;
   const rootHTML = r.root ? `<div><span class="root" data-look="${esc(r.root.word)}"><b>${esc(r.root.word)}</b> kelimesinin ${esc(r.root.kind)} ${ic('arrow')}</span></div>` : '';
   const also = r.alsoSelf && r.alsoSelf.senses.length ? `<div class="sect"><h3>“${esc(r.alsoSelf.word)}” kendi başına</h3>${r.alsoSelf.senses.map(s => `<div class="sense"><div class="p">${esc(s.pos)}</div><div class="t">${esc(s.tr.join(', '))}</div>${s.gloss ? `<div class="g">${esc(s.gloss)}</div>` : ''}</div>`).join('')}</div>` : '';
+  const twin = r.capTwin && r.capTwin.senses.length ? `<div class="sect"><h3>Büyük harfle “${esc(r.capTwin.word)}”</h3>${r.capTwin.senses.map(s => `<div class="sense"><div class="p">${esc(s.pos)}</div><div class="t">${esc(s.tr.slice(0, 4).join(', '))}</div>${s.gloss ? `<div class="g">${esc(s.gloss)}</div>` : ''}</div>`).join('')}</div>` : '';
   const syn = api.syn(r.en, 8);   // eş anlamlılar: dokununca o kelimeye bakılır
   const synHTML = syn.length ? `<div class="sect es"><h3>Eş anlamlıları</h3>${syn.map(g => `<div class="pos">${g.pos ? `<b>${esc(g.pos)}</b>` : ''}<div class="chips">${g.items.map(x => `<button class="chip sy" data-look="${esc(x.w)}">${esc(x.w)}${x.tr ? `<i>${esc(x.tr)}</i>` : ''}</button>`).join('')}</div></div>`).join('')}</div>` : '';
   $('#out').innerHTML = `<div class="card result">
@@ -240,13 +243,13 @@ function renderResult(r, pending) {
       <button class="speak" data-say="${esc(r.en)}" aria-label="Dinle">${ic('vol')}</button>
       <button class="speak slow" data-say="${esc(r.en)}" data-slow="1" aria-label="Yavaş dinle">0.7×</button></div>
     ${r.phonetic ? `<div class="ph">${esc(r.phonetic)}</div>` : ''}
-    ${rootHTML}
+    ${rootHTML}${dymHTML(r)}
     <div class="meaning">${esc(r.tr)}</div>
     ${r.fwPos ? `<div class="fwpos">${esc(r.fwPos)}</div>` : ''}
     ${r.definition && !senses.length ? `<div class="def">“${esc(r.definition)}”</div>` : ''}
     ${pending ? `<div class="loading-line"><span class="dotspin"></span>İnternetten daha fazlası getiriliyor…</div>` : ''}
     ${alert}
-    ${synHTML}${exHTML}${sensesHTML}${altsHTML}${enAlts}${also}
+    ${twin}${synHTML}${exHTML}${sensesHTML}${altsHTML}${enAlts}${also}
     <div class="actions">
       ${r.inDict ? `<button class="btn ok" id="addb">${ic('check')}Sözlükte</button>` : `<button class="btn pri" id="addb">${ic('plus')}Sözlüğe ekle ${api.DESKTOP ? '<kbd>Enter</kbd>' : ''}</button>`}
       <input class="note" id="note" placeholder="Kendi notun ya da örnek cümlen (isteğe bağlı)" value="${esc(noteVal != null ? noteVal : (r.note || ''))}">
@@ -395,9 +398,19 @@ function lev(a, b) {
   for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = t; } }
   return d[b.length];
 }
-let RV = null;   // { ids, i, ok, no, extra, again, w, q, answered }
+let RV = null;   // { ids, i, ok, no, extra, again, w, q, answered, flipped, last }
+let rMode = api.getSetting('rvMod', 'soru'), rDir = api.getSetting('rvDir', 'en');
+function rvModeUI() {
+  $$('#r-mode button').forEach(b => b.classList.toggle('on', b.dataset.v === rMode));
+  $$('#r-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === rDir));
+  $('#r-seg').style.display = rMode === 'kart' ? '' : 'none';
+  $('#r-sub').textContent = rMode === 'kart' ? 'Kartı çevir, bildin mi bilemedin mi kendin söyle.' : 'Kelime ilerledikçe soru zorlaşır: önce seçersin, sonra cümlede kullanırsın, en sonda yazarsın.';
+}
+segment('#r-mode', v => { rMode = v; api.set_setting('rvMod', v); rvModeUI(); if (RV && RV.ids.length && RV.i < RV.ids.length) rvShow(); else startReview(RV ? RV.extra : false); });
+segment('#r-seg', v => { rDir = v; api.set_setting('rvDir', v); if (RV && rMode === 'kart' && !RV.flipped && RV.i < RV.ids.length) rvShow(); });
+rvModeUI();
 async function startReview(extra = false) {
-  RV = null;
+  RV = null; rvModeUI();
   $('#r-area').innerHTML = `<div class="rv"><div class="card rq"><div class="sk" style="height:16px;width:30%"></div><div class="sk" style="height:46px;width:55%;margin-top:18px"></div><div class="sk" style="height:120px;margin-top:20px"></div></div></div>`;
   const s = await api.srs_session(extra ? 'extra' : 'due');
   RV = { ids: s.ids.slice(), i: 0, ok: 0, no: 0, extra, again: new Set() };
@@ -405,9 +418,10 @@ async function startReview(extra = false) {
   rvShow();
 }
 async function rvShow() {
+  if (rMode === 'kart') return cardShow();
   const d = await api.srs_q(RV.ids[RV.i]);
   if (!d) { RV.i++; return RV.i >= RV.ids.length ? rvDone() : rvShow(); }   // bu arada silinmiş
-  Object.assign(RV, { w: d.w, q: d.q, answered: false, typo: false });
+  Object.assign(RV, { w: d.w, q: d.q, answered: false, typo: false, flipped: false });
   const n = RV.ids.length;
   $('#r-area').innerHTML = `<div class="rv">
     <div class="rv-prog"><span>${RV.extra ? 'Serbest çalışma · ' : ''}${RV.i + 1}/${n}</span><div class="rv-bar"><i style="width:${Math.round(100 * RV.i / n)}%"></i></div><span><b class="g">${RV.ok}</b> doğru</span></div>
@@ -460,6 +474,44 @@ async function rvAfter(ok) {
   if (matchMedia('(max-width:820px)').matches) setTimeout(() => $('#rv-next').scrollIntoView({ behavior: 'smooth', block: 'end' }), 60);
 }
 function rvNext() { if (!RV || !RV.answered) return; hideBubble(); RV.i++; if (RV.i >= RV.ids.length) return rvDone(); rvShow(); $('#main').scrollTop = 0; }
+/* kartlar: eskisi gibi çevir, "bildim / bilemedim" de — cevap aynı tekrar takvimine işlenir */
+const rvProg = () => { const n = RV.ids.length; return `<div class="rv-prog"><span>${RV.extra ? 'Serbest çalışma · ' : ''}${RV.i + 1}/${n}</span><div class="rv-bar"><i style="width:${Math.round(100 * RV.i / n)}%"></i></div><span><b class="g">${RV.ok}</b> doğru</span></div>`; };
+async function cardShow() {
+  const w = await api.word(RV.ids[RV.i]);
+  if (!w) { RV.i++; return RV.i >= RV.ids.length ? rvDone() : rvShow(); }
+  Object.assign(RV, { w, q: null, answered: false, flipped: false });
+  const en = rDir === 'en', ex = w.examples && w.examples[0] ? exampleHTML(w.examples[0]) : '';
+  const front = en ? `<h2>${esc(w.word)}</h2>${w.phonetic ? `<div class="ph">${esc(w.phonetic)}</div>` : ''}
+      <button class="speak sm" style="margin-top:14px" data-say="${esc(w.word)}" aria-label="Dinle">${ic('vol')}</button>` : `<div class="meaning" style="font-size:40px;margin:0 auto">${esc(w.meaning)}</div>`;
+  $('#r-area').innerHTML = `<div class="rv rv-k">${rvProg()}
+    <div class="scene"><div class="flip" id="flip">
+    <div class="face"><div class="lbl">${en ? 'Bu kelimenin anlamı ne?' : 'İngilizcesi ne?'}</div><div class="lv-top">${lvDots(w.lv)}</div>${front}
+      <div class="hint" style="margin-top:26px">Cevabı görmek için karta dokun${api.DESKTOP ? ' ya da <kbd>Boşluk</kbd>' : ''}</div></div>
+    <div class="face b"><div class="lbl">Cevap</div>
+      <div class="hw" style="justify-content:center;margin:0"><h2>${esc(w.word)}</h2><button class="speak sm" data-say="${esc(w.word)}" aria-label="Dinle">${ic('vol')}</button></div>
+      <div class="meaning">${esc(w.meaning)}</div>
+      ${w.alts && w.alts[0] ? `<div class="alt">${esc(w.alts[0][0])}: ${esc(w.alts[0][1].slice(0, 4).join(', '))}</div>` : ''}
+      ${synLine(w.word, 5)}
+      ${ex}
+    </div></div></div>
+    <div class="rv-btns" id="rv-btns"><button class="btn pri" id="rv-show">Cevabı göster ${api.DESKTOP ? '<kbd>Boşluk</kbd>' : ''}</button></div>
+    <div class="score"><span>Bu oturum: <b>${RV.ok}</b> bildin · <b>${RV.no}</b> bilemedin</span>${RV.last ? `<em>${esc(RV.last)}</em>` : ''}</div></div>`;
+}
+function cardReveal() {
+  if (!RV || rMode !== 'kart' || !RV.w || RV.flipped) return; RV.flipped = true; $('#flip').classList.add('back');
+  $('#rv-btns').innerHTML = `<button class="btn bad" id="rv-no">${ic('x')}Bilemedim ${api.DESKTOP ? '<kbd>2</kbd>' : ''}</button><button class="btn good" id="rv-ok">${ic('check')}Bildim ${api.DESKTOP ? '<kbd>1</kbd>' : ''}</button>`;
+}
+async function cardAnswer(ok) {
+  if (!RV || rMode !== 'kart' || !RV.flipped || RV.answered) return; RV.answered = true;
+  const w = RV.w, left = RV.ids.length - RV.i - 1;
+  if (ok) RV.ok++; else RV.no++;
+  if (!ok && !RV.again.has(w.id) && left >= 2) { RV.again.add(w.id); RV.ids.splice(RV.i + 1 + Math.min(left, 3), 0, w.id); }
+  const r = await api.srs_answer(w.id, ok); if (!r) return;
+  setStats(r.stats);
+  RV.last = `${w.word}: ${ok ? (r.moved ? dueTxt(r.due) + ' tekrar' : 'tekrar günü aynı') : 'yarın yine'}`;
+  if (r.learnedNow) toast(`Harika! “${w.word}” artık öğrenildi`);
+  hideBubble(); RV.i++; if (RV.i >= RV.ids.length) return rvDone(); rvShow();
+}
 async function rvDone(empty) {
   const s = await api.srs_session('due'), last = RV || {};
   const head = empty ? (s.total ? 'Bugünlük tekrar yok' : 'Tekrar edilecek kelime yok') : last.extra ? 'Serbest çalışma bitti' : s.ids.length ? 'Ara verdin' : 'Bugünkü tekrar bitti!';
@@ -473,6 +525,10 @@ async function rvDone(empty) {
   if (s.total && s.total === s.ids.length) $('#rv-extra') && $('#rv-extra').remove();
 }
 $('#r-area').addEventListener('click', e => {
+  if (e.target.closest('#rv-show')) return cardReveal();
+  if (e.target.closest('#rv-ok')) return cardAnswer(true);
+  if (e.target.closest('#rv-no')) return cardAnswer(false);
+  if (e.target.closest('#flip') && !e.target.closest('.w,[data-say],[data-w]')) return cardReveal();
   const o = e.target.closest('.opt'); if (o) return rvPick(+o.dataset.j);
   if (e.target.closest('#rv-chk')) return rvType(false);
   if (e.target.closest('#rv-idk')) return rvType(true);
@@ -482,6 +538,13 @@ $('#r-area').addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if (page() !== 'review' || !RV) return;
+  if (rMode === 'kart') {
+    if (e.target.matches('input,select,textarea')) return;
+    if (e.code === 'Space') { e.preventDefault(); cardReveal(); }
+    else if (e.key === '1' || e.key === 'ArrowRight') cardAnswer(true);
+    else if (e.key === '2' || e.key === 'ArrowLeft') cardAnswer(false);
+    return;
+  }
   if (e.target.id === 'rv-in') { if (e.key === 'Enter') { e.preventDefault(); RV.answered ? rvNext() : rvType(false); } return; }
   if (e.target.matches('input,select,textarea')) return;
   if (/^[1-4]$/.test(e.key) && !RV.answered) rvPick(+e.key - 1);

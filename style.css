@@ -90,6 +90,12 @@ kbd{font-family:var(--sans);font-size:11px;font-weight:600;padding:3px 7px;borde
 .si .sw2{font-weight:600;color:var(--sub)}
 .si .sw2 b{color:var(--text);font-weight:700}
 .si .sm{color:var(--muted);font-size:14px;margin-left:auto;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.sugg .sh{padding:10px 22px 2px 60px;font-size:12px;font-weight:600;color:var(--muted)}
+.dym{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:12px 0 4px}
+.dym span{font-size:13px;color:var(--muted);margin-right:4px;font-weight:500}
+.chip.dy{display:inline-flex;align-items:baseline;gap:7px;color:var(--text);border-color:color-mix(in srgb,var(--a1) 45%,transparent)}
+.chip.dy b{font-weight:600}
+.chip.dy i{font-style:normal;font-size:12px;color:var(--muted)}
 .si .lg{font-size:10px;font-weight:700;letter-spacing:.8px;color:var(--muted);border:1px solid var(--line2);border-radius:6px;padding:2px 5px;flex:none}
 
 /* sonuç kartı */
@@ -234,6 +240,19 @@ button.chip:hover{border-color:var(--a1);color:var(--text)}
 
 /* tekrar */
 /* aralıklı tekrar */
+.rv-top{display:flex;gap:10px;align-items:center;justify-content:center;margin:4px 0 8px;flex-wrap:wrap}
+.rv-mode button{display:inline-flex;align-items:center;gap:7px;padding:9px 18px;font-size:14px}
+.rv-mode svg{width:16px;height:16px}
+.rv-sub{text-align:center;color:var(--muted);font-size:13px;margin:0 auto 18px;max-width:560px;line-height:1.5}
+.rv-k .scene{max-width:640px}
+.rv-k .face .lv-top{position:absolute;top:44px;left:0;right:0;display:flex;justify-content:center}
+.rv-k .face{justify-content:flex-start;padding-top:62px;padding-bottom:26px}
+.rv-k .face.b{padding-top:46px}
+.rv-k .face::before,.rv-k .face::after{content:"";flex:1 1 0;min-height:0}
+.rv-k .face.b .hw h2{font-size:44px}
+.rv-k .face.b .ex{margin-bottom:0}
+@media (max-width:520px){.rv-k .face.b .hw h2{font-size:34px}.rv-k .face.b .meaning{font-size:26px}.rv-k .face.b .ex{margin-top:14px}}
+.rv-k .score em{font-style:normal;color:var(--sub)}
 .rv{max-width:640px;margin:0 auto}
 .rv-prog{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted);font-weight:600;margin:4px 0 14px}
 .rv-prog .g{color:var(--good)}
@@ -274,6 +293,7 @@ button.chip:hover{border-color:var(--a1);color:var(--text)}
 .alert .undo{margin-left:auto;font-weight:700;color:inherit;text-decoration:underline;white-space:nowrap}
 .dots small{font-size:11.5px;color:var(--muted);margin-left:6px;font-weight:500}
 @media (max-width:620px){.card.rq .opts{grid-template-columns:1fr}}
+@media (max-width:520px){.rv-top{gap:8px}.rv-top .seg{width:100%}.rv-top .seg button{flex:1;justify-content:center;padding:9px 8px}}
 @media (max-width:520px){.card.rq{padding:18px 16px 20px}.rq-big{font-size:28px}.rq-big.tr{font-size:23px}.rv-yaz{flex-direction:column}.rv-yaz .btn{width:100%}.rv-next .btn{width:100%;justify-content:center}}
 .scene{perspective:1600px;max-width:720px;margin:0 auto}
 .flip{position:relative;height:400px;transition:transform .6s cubic-bezier(.2,.8,.2,1);transform-style:preserve-3d}

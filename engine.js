@@ -24,12 +24,51 @@ const pyReady = DESKTOP ? new Promise(res => {
 
 /* ------------------------------------------------------------------ veri */
 let EN = null, FORMS = null, TR = null, TRL = null, EX = null, ESA = null, enKeys = null, trKeys = null;   // ESA: eş anlamlılar (syn.json)
+const ENC = {}, CAPT = {};   // ENC: küçük harf → sözlükteki yazılış (monday → Monday) · CAPT: büyük harfli ikizi olan kelimeler (march → March)
+/* sözlükte olmayan, sık aranan kelimeler: konuşma dili, kısaltmalar */
+const ek = (tr, pos, gloss, ph = '', r = 3000) => [ph, r, tr, [[pos, gloss, tr]], []];
+const EN_EK = {
+  okay: ek('tamam | olur | peki', 'ünlem', 'all right; expression of agreement', '/ˌoʊˈkeɪ/', 552),
+  alright: ek('tamam | peki | iyi', 'ünlem', 'all right', '/ɔːlˈɹaɪt/', 900),
+  gonna: ek('-ecek | -acak', '', 'going to (informal)', '', 1500),
+  wanna: ek('istemek', '', 'want to (informal)', '', 1800),
+  gotta: ek('-meli | -malı | zorunda olmak', '', 'got to, have to (informal)', '', 2500),
+  kinda: ek('biraz | bir nevi', 'zarf', 'kind of (informal)', '', 3000),
+  sorta: ek('bir bakıma | biraz', 'zarf', 'sort of (informal)', '', 6000),
+  dunno: ek('bilmiyorum', '', "don't know (informal)", '', 5000),
+  lemme: ek('izin ver | bırak da', '', 'let me (informal)', '', 6000),
+  gimme: ek('bana ver', '', 'give me (informal)', '', 6000),
+  wifi: ek('kablosuz internet | Wi-Fi', 'isim', 'wireless network', '/ˈwaɪfaɪ/', 4000),
+  'wi-fi': ek('kablosuz internet | Wi-Fi', 'isim', 'wireless network', '/ˈwaɪfaɪ/', 4000),
+  cuz: ek('çünkü', 'bağlaç', 'because (informal)', '', 6000),
+  btw: ek('bu arada', '', 'by the way', '', 8000),
+  thx: ek('teşekkürler', '', 'thanks', '', 8000),
+  pls: ek('lütfen', '', 'please', '', 8000),
+  plz: ek('lütfen', '', 'please', '', 8000),
+  basically: ek('temel olarak | aslında | kısacası', 'zarf', 'essentially, fundamentally', '/ˈbeɪsɪkli/', 2000),
+};
+const TR_EK = {   // Türkçe kalıplar: [İngilizceleri, sıklık]
+  'nasılsın': ['how are you', 300], 'nasılsınız': ['how are you', 900], 'iyiyim': ["I'm fine | I'm good", 600],
+  'kolay gelsin': ['take it easy | good luck with your work', 3000], 'ne haber': ["what's up | how's it going", 3000],
+  'seni seviyorum': ['I love you', 2000], 'seni özledim': ['I miss you', 3000], 'sıkılmak': ['get bored | be bored', 5000],
+  'canım sıkılıyor': ["I'm bored", 6000],
+};
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url); return r.json(); }
 const dataReady = (async () => {
   const [en, tr, es] = await Promise.all([getJSON('data/en.json'), getJSON('data/tr.json'), getJSON('data/syn.json').catch(() => ({ s: {} }))]);
   EN = en.w; FORMS = en.forms; TR = tr.w; ESA = es.s || {};
+  for (const k of Object.keys(EN)) {   // "Monday", "Turkish", "North Korea": küçük harfle yazılınca da bulunsun
+    const l = k.toLowerCase(); if (l === k) continue;
+    if (!EN[l]) { EN[l] = EN[k]; ENC[l] = k; } else if (!CAPT[l]) CAPT[l] = k;   // march / March: ikisi de gösterilir
+  }
+  for (const k in EN_EK) if (!EN[k]) EN[k] = EN_EK[k];
+  const MOJ = { 'ý': 'ı', 'þ': 'ş', 'ð': 'ğ', 'Ý': 'İ', 'Þ': 'Ş', 'Ð': 'Ğ' }, moj = x => x.replace(/[ýþðÝÞÐ]/g, c => MOJ[c]);
+  for (const k in EN) { const e = EN[k]; if (/[ýþðÝÞÐ]/.test(e[2])) e[2] = moj(e[2]); for (const sn of e[3]) if (/[ýþðÝÞÐ]/.test(sn[2])) sn[2] = moj(sn[2]); }
+  if (EN.english && /^Ingiliz/.test(EN.english[2])) EN.english[2] = 'İngilizce | İngiliz | ' + EN.english[2];
+  if (EN.basic && !/temel/.test(EN.basic[2])) { EN.basic[2] = 'temel | basit | ' + EN.basic[2]; EN.basic[3].unshift(['sıfat', 'fundamental, elementary', 'temel | basit']); }
+  for (const k in TR_EK) if (!TR[k]) TR[k] = TR_EK[k];
   TRL = {}; for (const k in TR) { const l = trLower(k); if (!(l in TRL)) TRL[l] = k; }
-  enKeys = Object.keys(EN).map(k => k.toLowerCase()).sort();
+  enKeys = Object.keys(EN).filter(k => k === k.toLowerCase()).sort();
   trKeys = Object.keys(TRL).sort();
   getJSON('data/ex.json').then(x => { EX = x.s; }).catch(() => { EX = []; });
 })();
@@ -51,6 +90,9 @@ function cands(t) {
   if (end('er') && L > 4) c.push(t.slice(0, -2), t.slice(0, -1));
   if (end('est') && L > 5) c.push(t.slice(0, -3), t.slice(0, -2));
   if (end('ly') && L > 5) c.push(t.slice(0, -2));
+  if (end('ically') && L > 7) c.push(t.slice(0, -4));             // basically → basic
+  if (end('ily') && L > 5) c.push(t.slice(0, -3) + 'y');          // happily → happy
+  if (end('ly') && L > 5) c.push(t.slice(0, -2) + 'le');   // simply → simple
   return c.filter(x => x.length >= 3);
 }
 function lemmas(t) {
@@ -179,20 +221,113 @@ function trStem(w) {
   return null;
 }
 
+/* Türkçe fiil çekimi: gidiyorum → gitmek, özledim → özlemek, okuyacağım → okumak, nasılsın → nasıl */
+const TR_V = ['ıyorsunuz','iyorsunuz','uyorsunuz','üyorsunuz','yorsunuz','ıyorlar','iyorlar','uyorlar','üyorlar','yorlar',
+  'ıyoruz','iyoruz','uyoruz','üyoruz','yoruz','ıyorsun','iyorsun','uyorsun','üyorsun','yorsun','ıyorum','iyorum','uyorum','üyorum','yorum',
+  'ıyor','iyor','uyor','üyor','yor','acaksınız','eceksiniz','acaklar','ecekler','acağız','eceğiz','acaksın','eceksin','acağım','eceğim','acak','ecek',
+  'mışsınız','mişsiniz','muşsunuz','müşsünüz','mışlar','mişler','muşlar','müşler','mışız','mişiz','muşuz','müşüz',
+  'mışsın','mişsin','muşsun','müşsün','mışım','mişim','muşum','müşüm','mış','miş','muş','müş',
+  'dınız','diniz','dunuz','dünüz','tınız','tiniz','tunuz','tünüz','dılar','diler','dular','düler','tılar','tiler','tular','tüler',
+  'dık','dik','duk','dük','tık','tik','tuk','tük','dın','din','dun','dün','tın','tin','tun','tün','dım','dim','dum','düm','tım','tim','tum','tüm',
+  'dı','di','du','dü','tı','ti','tu','tü','malısın','melisin','malıyım','meliyim','malı','meli','abilir','ebilir','abil','ebil','ama','eme','ma','me','m'];
+const TR_KISI = ['sınız','siniz','sunuz','sünüz','yım','yim','yum','yüm','yız','yiz','yuz','yüz','sın','sin','sun','sün','ım','im','um','üm','ız','iz','uz','üz'];
+function trVerb(w) {
+  const has = k => (TRL[k] && TR[TRL[k]][1] < 200000) ? TRL[k] : null;
+  const fix = b => b.replace(/d$/, 't').replace(/ğ$/, 'k').replace(/b$/, 'p').replace(/c$/, 'ç');
+  for (const s of TR_KISI) if (w.endsWith(s) && w.length - s.length >= 3) { const n = has(w.slice(0, -s.length)); if (n) return { key: n, kind: 'çekimli hali (Türkçe)' }; }   // nasıl-sın, mutlu-yum
+  let cur = [w];
+  for (let round = 0; round < 3 && cur.length; round++) {
+    const next = [];
+    for (const x of cur) for (const s of TR_V) if (x.endsWith(s) && x.length - s.length >= 2) {
+      const b = x.slice(0, -s.length);
+      for (const c of new Set([b, fix(b), b + 'a', b + 'e', b.replace(/y$/, '')])) {   // bekl-iyor → bekle · gid-iyor → git · okuy-acak → oku
+        const v = c.length >= 2 && (has(c + 'mak') || has(c + 'mek')); if (v) return { key: v, kind: 'fiil çekimi (Türkçe)' };
+      }
+      next.push(b);
+    }
+    cur = [...new Set(next)].slice(0, 40);
+  }
+  return null;
+}
+const FOLDC = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u' };
+const foldTr = s => s.replace(/[çğıöşü]/g, c => FOLDC[c]);
+let ENA = null;   // aksansız yazılış → sözlükteki kelime: cafe → café, fiance → fiancé
+const deacc = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function accKey(low) {
+  if (!ENA) { ENA = {}; for (const k of enKeys) if (/[^\x00-\x7f]/.test(k) && !ENC[k]) { const a = deacc(k); if (a !== k && !EN[a] && !(a in ENA)) ENA[a] = k; } }   // özel isimler (Uşak, Malmö) hariç
+  return ENA[low] || null;
+}
+let FOLD = null;   // Türkçe harfleri düzleştirilmiş anahtarlar: ogretmen → öğretmen
+function foldIdx() {
+  if (FOLD) return FOLD;
+  const m = new Map(), all = trKeys.map(foldTr);
+  trKeys.forEach((k, i) => { if (all[i] !== k) { const a = m.get(all[i]); if (a) a.push(k); else m.set(all[i], [k]); } });
+  for (const a of m.values()) a.sort((x, y) => TR[TRL[x]][1] - TR[TRL[y]][1]);
+  return (FOLD = { m, keys: [...m.keys()].sort(), all });
+}
+function osa(a, b, max) {   // harf ekleme/silme/değiştirme/yer değiştirme sayısı (max'ı geçince erken çıkar)
+  const la = a.length, lb = b.length; if (Math.abs(la - lb) > max) return max + 1;
+  let p2 = null, p1 = Array.from({ length: lb + 1 }, (_, j) => j);
+  for (let i = 1; i <= la; i++) {
+    const cur = [i]; let lo = i;
+    for (let j = 1; j <= lb; j++) {
+      let v = Math.min(p1[j] + 1, cur[j - 1] + 1, p1[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+      cur[j] = v; if (v < lo) lo = v;
+    }
+    if (lo > max) return max + 1;
+    p2 = p1; p1 = cur;
+  }
+  return p1[lb];
+}
+function didYouMean(text, n = 4) {   // "Bunu mu demek istedin?": yanlış yazılmış ya da Türkçe harfsiz yazılmış kelimeye en yakın sözlük kelimeleri
+  const t0 = norm(text); if (t0.length < 3 || t0.length > 32) return [];
+  const low = t0.toLowerCase(), tl = trLower(t0), trC = /[çğıöşü]/.test(tl), sp = low.includes(' '), F = foldIdx(), out = new Map();
+  const add = (w, lang, d, r) => { const k = lang + w.toLowerCase(); const o = out.get(k); if (!o || o.d > d) out.set(k, { w, lang, d, r }); };
+  if (!trC) for (const k of F.m.get(low) || []) add(TRL[k], 'tr', 0, TR[TRL[k]][1]);
+  const max = low.length <= 5 ? 1 : 2;
+  if (!trC) for (const k of enKeys) {
+    if (Math.abs(k.length - low.length) > max || k.includes(' ') !== sp || k === low) continue;
+    const d = osa(low, k, max); if (d <= max) add(ENC[k] || k, 'en', d, EN[k][1]);
+  }
+  const ft = foldTr(tl);
+  for (let i = 0; i < trKeys.length; i++) {
+    const k = trKeys[i]; if (Math.abs(k.length - tl.length) > max || k.includes(' ') !== sp || k === tl) continue;
+    const d = osa(ft, F.all[i], max); if (d <= max) add(TRL[k], 'tr', d, TR[TRL[k]][1]);
+  }
+  const enNear = [...out.values()].some(x => x.lang === 'en' && x.d <= 1);
+  return [...out.values()].filter(x => (x.d < 2 || x.r < 60000) && !(enNear && x.lang === 'tr' && x.d >= 2)).sort((a, b) => a.d - b.d || a.r - b.r).slice(0, n)
+    .map(x => ({ w: x.w, lang: x.lang, d: x.d, tr: x.lang === 'en' ? (split(EN[x.w.toLowerCase()][2])[0] || '') : (split(TR[x.w][0])[0] || '') }));
+}
+const PART = new Set(['with', 'of', 'to', 'for', 'on', 'at', 'in', 'from', 'about', 'up', 'into', 'over', 'out', 'off', 'away', 'down', 'back']);
+function phraseKey(low) {   // "got along with" → "get along" · "running out of" → "run out"
+  const ws = low.split(' '); if (ws.length < 2) return null;
+  const l0 = FORMS[ws[0]] || lemmas(ws[0])[0] || ws[0], tries = [[l0, ...ws.slice(1)]];
+  for (let n = ws.length - 1; n >= 2 && PART.has(ws[n]); n--) tries.push([l0, ...ws.slice(1, n)], ws.slice(0, n));
+  for (const t of tries) { const k = t.join(' '); if (k !== low && EN[k]) return k; }
+  return null;
+}
+
 /* ------------------------------------------------------------------ arama */
 async function lookupOffline(text) {
   await dataReady; await exReady();
   const t = norm(text), low = t.toLowerCase(), tl = trLower(t);
   const trChars = /[çğıöşüÇĞİÖŞÜ]/.test(t);
   let trKey = TRL[tl], trRoot = null;
-  if (!trKey && !EN[low] && !enKey(low)) { const s = trStem(tl); if (s) { trKey = s; trRoot = { word: s, kind: 'çekimli hali' }; } }
+  if (!trKey && !EN[low] && !enKey(low) && !accKey(low)) {
+    const f = !trChars && foldIdx().m.get(tl);   // ogretmen → öğretmen
+    const s = f ? null : trStem(tl), v = f || s ? null : trVerb(tl);
+    if (f) { trKey = TRL[f[0]]; trRoot = { word: trKey, kind: 'Türkçe harfsiz yazılışı' }; }
+    else if (s) { trKey = s; trRoot = { word: s, kind: 'çekimli hali (Türkçe)' }; }
+    else if (v) { trKey = v.key; trRoot = { word: v.key, kind: v.kind }; }
+  }
   const exact = EN[low] ? low : null;
   let lang;
   if (trChars && trKey) lang = 'tr';
   else if (trKey && exact && TR[trKey][1] < EN[exact][1]) lang = 'tr';   // "araba": Türkçede çok daha sık
   else if (exact || FW[low]) lang = 'en';
   else if (trKey) lang = 'tr';
-  else if (enKey(low)) lang = 'en';
+  else if (enKey(low) || accKey(low)) lang = 'en';
   else lang = trChars ? 'tr' : 'en';
 
   if (lang === 'tr' && trKey) {
@@ -201,14 +336,14 @@ async function lookupOffline(text) {
     const k = enKey(mainEn.toLowerCase());
     const base = k ? enResult(k, mainEn) : { phonetic: '', senses: [], alts: [], definition: '', examples: [] };
     return Object.assign(base, { src: 'tr', en: mainEn, tr: trRoot ? trKey : t, en_alts: ens.length > 1 ? [['', ens.slice(1, 9)]] : [],
-      offline: true, root: trRoot ? { word: trKey, kind: 'çekimli hali (Türkçe)', typed: t } : null });
+      offline: true, root: trRoot ? { word: trKey, kind: trRoot.kind, typed: t } : null });
   }
   if (lang === 'en') {
     if (FW[low]) {
       const k = enKey(low);
       const base = k && k !== low ? enResult(k, t) : (EN[low] ? enResult(low, t) : { senses: [], alts: [], examples: [], phonetic: '', definition: '' });
       return Object.assign(base, { src: 'en', en: t, tr: FW[low][0], fwPos: FW[low][1], offline: true,
-        root: k && k !== low ? { word: k, kind: 'çekimli hali' } : null });
+        root: k && k !== low ? { word: k, kind: 'çekimli hali' } : null, capTwin: CAPT[low] ? { word: CAPT[low], senses: sensesOf(CAPT[low]).slice(0, 3) } : null });
     }
     const root = rootInfo(low);
     if (exact && root && FORMS[low]) {          // "fell": hem kendi maddesi hem "fall"ın geçmişi
@@ -217,17 +352,22 @@ async function lookupOffline(text) {
       r.phonetic = EN[low][0] || '';
       return r;
     }
-    const k = exact || enKey(low);
+    const ak = !exact && !enKey(low) ? accKey(low) : null;   // cafe → café
+    const k = exact || enKey(low) || ak;
     if (k) {
-      const r = enResult(k, t);
-      if (k !== low) { r.root = root || { word: k, kind: 'çekimli hali' }; r.phonetic = ''; }
+      const r = enResult(k, ak || (ENC[k] && t === low ? ENC[k] : t));   // monday → Monday
+      if (ak) r.root = { word: ak, kind: 'aksansız yazılışı' };
+      else if (k !== low) { r.root = root || { word: ENC[k] || k, kind: 'çekimli hali' }; r.phonetic = ''; }
+      if (CAPT[k]) r.capTwin = { word: CAPT[k], senses: sensesOf(CAPT[k]).slice(0, 3) };   // march → ayrıca March = mart
       return r;
     }
   }
+  const pk = lang === 'en' && phraseKey(low);
+  if (pk) { const r = enResult(pk, t); r.root = { word: pk, kind: 'kalıbı' }; return r; }
   // sözlükte yok: kelime kelime
   const toks = t.split(' ');
   return { src: lang, en: t, tr: '', notFound: true, phonetic: '', senses: [], alts: [], definition: '', examples: [], en_alts: [],
-    words: toks.length > 1 ? toks : [], offline: true };
+    words: toks.length > 1 ? toks : [], offline: true, dym: didYouMean(t) };
 }
 
 /* ------------------------------------------------------------------ internet (varsa) */
@@ -257,10 +397,11 @@ function tidy(out, src) {
 async function enhance(res) {
   if (res.src === 'tr' && !res.notFound) return null;      // Türkçe girişte çevrimdışı sonuç yeterli
   const text = res.en;
-  const sl = res.notFound && res.src === 'tr' ? 'tr' : 'auto';
-  const d = await gtx(text, sl, sl === 'tr' ? 'en' : 'tr', ['t', 'bd', 'ex', 'md']);
+  let sl = res.notFound && res.src === 'tr' ? 'tr' : 'auto';
+  let d = await gtx(text, sl, sl === 'tr' ? 'en' : 'tr', ['t', 'bd', 'ex', 'md']);
   if (!d) return null;
   const src = d[2];
+  if (sl === 'auto' && src === 'tr') { sl = 'tr'; d = await gtx(text, 'tr', 'en', ['t', 'bd']); if (!d) return null; }   // Türkçe çıktı: İngilizcesini iste
   if (src === 'tr' || sl === 'tr') {
     const en = tidy(gMain(d), text);
     if (!en || en.toLowerCase() === text.toLowerCase()) return null;
@@ -355,12 +496,17 @@ async function suggest(text, n = 8) {
   const items = [];
   if (!trChars) for (const k of prefixed(enKeys, low)) {
     const e = EN[k]; if (!e) continue;
-    items.push({ w: k, tr: split(e[2])[0] || '', lang: 'en', s: (k === low ? -1e9 : 0) + e[1] + k.length * 3 });
+    items.push({ w: ENC[k] || k, tr: split(e[2])[0] || '', lang: 'en', s: (k === low ? -1e9 : 0) + e[1] + k.length * 3 });
   }
   for (const k of prefixed(trKeys, tl)) {
     const e = TR[TRL[k]];
     items.push({ w: TRL[k], tr: split(e[0])[0] || '', lang: 'tr', s: (k === tl ? -1e9 : 0) + e[1] * (trChars ? 0.5 : 2.5) + k.length * 3 });
   }
+  if (!trChars && low.length >= 3) { const F = foldIdx(); for (const f of prefixed(F.keys, low, 200)) for (const k of F.m.get(f)) {   // ogret → öğretmen
+    const e = TR[TRL[k]];
+    items.push({ w: TRL[k], tr: split(e[0])[0] || '', lang: 'tr', s: (f === low ? -1e9 : 0) + e[1] * 1.5 + k.length * 3 });
+  } }
+  if (!items.length && low.length >= 4) return didYouMean(t, 5).filter(x => x.d <= 1).map(x => Object.assign(x, { fz: 1 }));   // yazarken: yalnız çok yakın olanlar
   items.sort((a, b) => a.s - b.s);
   const seen = new Set(), out = [];
   for (const it of items) { const k = it.lang + it.w.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(it); if (out.length >= n) break; }
@@ -534,7 +680,7 @@ const Prog = {
 };
 let wodList = null;
 function wordOfDay(k) {   // günün kelimesi: tarihe göre seçilir, iki telefonda da aynı kelime çıkar
-  if (!wodList) wodList = Object.keys(EN).filter(w => /^[a-z]{4,}$/.test(w) && EN[w][4] && EN[w][4].length && EN[w][2] && EN[w][1] >= 1500 && EN[w][1] <= 9000).sort();
+  if (!wodList) wodList = Object.keys(EN).filter(w => /^[a-z]{4,}$/.test(w) && !ENC[w] && !EN_EK[w] && EN[w][4] && EN[w][4].length && EN[w][2] && EN[w][1] >= 1500 && EN[w][1] <= 9000).sort();
   let h = 2166136261; for (const c of 'gk' + k) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
   return wodList[(h >>> 0) % wodList.length];
 }
@@ -909,6 +1055,7 @@ window.Backend = {
     const sc = w => (w.lv || 0) * 2 - (w.wrong || 0) + Math.random() * 3;
     return Object.assign(info, { ids: ws.filter(w => !isDue(w, t)).sort((a, b) => sc(a) - sc(b)).slice(0, 10).map(w => w.id) });
   },
+  async word(id) { return reqP((await st('words')).get(id)); },
   async srs_q(id) { await exReady(); const ws = await all('words'), w = ws.find(x => x.id === id); return w ? { w, q: srsQ(w, ws) } : null; },
   srs_answer: srsAnswer,
   async lookups_pending() { await dataReady; return lookupsPending(8); },

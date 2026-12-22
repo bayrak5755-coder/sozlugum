@@ -2,8 +2,8 @@
 
 İnternetsiz çalışan İngilizce kelime defteri ve alıştırma uygulaması (PWA).
 
-- Çevrimdışı İngilizce ⇄ Türkçe sözlük, örnek cümleler, okunuş
-- Kelime defteri ve aralıklı tekrar (1 gün, 3 gün, 1 hafta, 2 hafta, 1 ay); soru kelime ilerledikçe zorlaşır, iki kez bakılan kelime kendiliğinden eklenir
+- Çevrimdışı İngilizce ⇄ Türkçe sözlük, örnek cümleler, okunuş; yanlış yazınca "Bunu mu demek istedin?", Türkçe harfsiz yazım (ogretmen) ve fiil çekimleri (gidiyorum) de bulunur
+- Kelime defteri ve aralıklı tekrar (1 gün, 3 gün, 1 hafta, 2 hafta, 1 ay): ister sorularla (kelime ilerledikçe zorlaşır) ister çevirmeli kartlarla; iki kez bakılan kelime kendiliğinden eklenir
 - Günlük görevler, dilbilgisi alıştırmaları, okuma parçaları, YDS soru tipleri
 - Gerçek cümlelerden her seferinde yeni boşluk doldurma soruları
 
