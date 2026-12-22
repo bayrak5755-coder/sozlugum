@@ -3,7 +3,7 @@
 (() => {
 'use strict';
 const api = window.Backend, D = window.DERS || { units: [], mesajlar: [] };
-const { $, $$, esc, ic, sentence, wrapWords, toast, go, setStats } = window.UI;
+const { $, $$, esc, ic, sentence, wrapWords, toast, go, setStats, synLine } = window.UI;
 const SEV = { 1: 'Başlangıç', 2: 'Orta', 3: 'YDS' };
 const TURLER = [
   ['gramer', 'Dilbilgisi', 'Konu anlatımı ve alıştırmalar'],
@@ -17,6 +17,7 @@ const LET = 'ABCDE', TRC = /[çğıöşüÇĞİÖŞÜ]/;
 const GENS = [
   { k: 'benim', ad: 'Kendi kelimelerim', ac: 'Sözlüğüne eklediğin kelimeler, gerçek cümlelerde', i: 'cards' },
   { k: 'yds', ad: 'YDS kelimeleri', ac: 'Akademik kelimeler, her seferinde başka cümle', i: 'grad' },
+  { k: 'es', ad: 'Eş anlamlılar', ac: 'Anlamca en yakın kelimeyi bul · önce senin kelimelerin', i: 'syn' },
   { k: 'edat', ad: 'Edatlar', ac: 'in · on · at · for · with · by…', i: 'pen' },
   { k: 'baglac', ad: 'Bağlaçlar', ac: 'because · although · while · unless…', i: 'pen' },
   { k: 'be', ad: 'am / is / are · was / were', ac: 'Özneye ve zamana uygun “be”', i: 'pen' },
@@ -160,14 +161,17 @@ async function startGen(kind) {
   let qs = [], ad = info ? info.ad : 'Sınırsız alıştırma';
   try {
     if (kind === 'yds') qs = await api.gen('kelime', N, { targets: ydsTargets(), seen, same: sameGroup });
-    else if (kind.startsWith('set:')) {
+    else if (kind === 'es') {   // eş anlamlısını bul: önce sözlüğündeki kelimeler, sonra YDS, sonra yaygın kelimeler
+      const mine = await myTargets();
+      qs = await api.gen('es', N, { targets: mine.concat(ydsTargets()), first: mine.map(t => t.w) });
+    } else if (kind.startsWith('set:')) {
       const u = unitById(kind.slice(4)); ad = (u ? u.ad.replace(/:.*/, '') : 'Kelime seti') + ' · gerçek cümleler';
       qs = u ? await api.gen('kelime', N, { targets: setTargets(u), seen, same: sameGroup }) : [];
     } else if (kind === 'benim' || kind === 'karisik') {
       const mine = await myTargets(), T = mine.length >= 8 ? mine : mine.concat(ydsTargets()), first = mine.map(t => t.w);
       if (kind === 'benim') {
         if (mine.length < 8) toast(mine.length ? 'Sözlüğünde az kelime var; YDS kelimeleriyle tamamladım' : 'Sözlüğün boş; şimdilik YDS kelimelerinden soruyorum');
-        qs = await api.gen('kelime', N, { targets: T, seen, first, same: sameGroup });
+        qs = await api.gen('kelime', N, { targets: T, seen, first, same: sameGroup, es: true });   // 2 soru: eş anlamlısını bul
       } else {
         const parts = await Promise.all([api.gen('kelime', 4, { targets: T, seen, first, same: sameGroup }), api.gen('edat', 2, { seen }), api.gen('baglac', 2, { seen }), api.gen('be,do,have', 2, { seen })]);
         qs = shuffle(parts.flat());
@@ -176,7 +180,9 @@ async function startGen(kind) {
   } catch (e) { console.error(e); }
   if (!qs.length) { toast('Soru üretilemedi'); return renderHome(); }
   pr.sn = seen.concat(qs.map(q => q.sid).filter(x => x != null)).slice(-3000); api.progSave();   // aynı cümle yakında tekrar gelmesin
-  openSet({ id: '_g_' + kind, ad, lead: 'Gerçek cümlelerden · her seferinde yeni sorular', talimat: 'Boşluğa uyan kelimeyi seç · altındaki Türkçe cümlenin anlamı', qs, mode: 'gen', gen: kind });
+  const es = kind === 'es';
+  openSet({ id: '_g_' + kind, ad, lead: es ? 'WordNet eş anlamlılarından · her seferinde yeni sorular' : 'Gerçek cümlelerden · her seferinde yeni sorular',
+    talimat: es ? 'Anlamca en yakın kelimeyi seç · altında kelimenin Türkçesi' : 'Boşluğa uyan kelimeyi seç · altındaki Türkçe cümlenin anlamı', qs, mode: 'gen', gen: kind });
 }
 
 /* ---------------- ÖĞREN: ünite / soru seti */
@@ -416,6 +422,7 @@ async function renderWod(t) {
   el.innerHTML = `<div class="clbl">${ic('sun')}Günün kelimesi <span class="muted small">· ikinizde de aynı</span></div>
     <div class="hw"><h2>${esc(r.en)}</h2><button class="speak" data-say="${esc(r.en)}" aria-label="Dinle">${ic('vol')}</button></div>
     ${r.phonetic ? `<div class="ph">${esc(r.phonetic)}</div>` : ''}<div class="meaning">${esc(r.tr)}</div>
+    ${synLine(r.en, 4)}
     ${ex ? `<div class="ex"><button class="speak sm" data-say="${esc(ex.en.replace(/<[^>]+>/g, ''))}" aria-label="Dinle">${ic('vol')}</button><div><div class="s">${sentence(ex.en)}</div><div class="tr">${esc(ex.tr)}</div></div></div>` : ''}
     <div class="btn-row">${t.gk ? `<span class="btn ok">${ic('check')}${r.inDict ? 'Sözlüğünde' : 'Tamam'}</span>` : `
       ${r.inDict ? '' : `<button class="btn pri" id="wod-add">${ic('plus')}Sözlüğe ekle</button>`}<button class="btn ghost" id="wod-know">${ic('check')}${r.inDict ? 'Tamam' : 'Biliyorum'}</button>`}

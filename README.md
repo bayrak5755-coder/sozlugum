@@ -9,4 +9,4 @@
 
 iPhone'a kurmak için: Safari'de aç → Paylaş → Ana Ekrana Ekle. İlk açılıştan sonra internet gerekmez.
 
-Kaynaklar: [WikDict](https://www.wikdict.com/) (Vikisözlük, CC BY-SA 4.0) · [Tatoeba](https://tatoeba.org/) cümleleri (CC BY 2.0 FR) · [ipa-dict](https://github.com/open-dict-data/ipa-dict) okunuşları (MIT). Ders ve alıştırma metinleri bu proje için yazılmıştır.
+Kaynaklar: [WikDict](https://www.wikdict.com/) (Vikisözlük, CC BY-SA 4.0) · [Tatoeba](https://tatoeba.org/) cümleleri (CC BY 2.0 FR) · [ipa-dict](https://github.com/open-dict-data/ipa-dict) okunuşları (MIT) · [Open English WordNet](https://github.com/globalwordnet/english-wordnet) eş anlamlıları (CC BY 4.0). Ders ve alıştırma metinleri bu proje için yazılmıştır.

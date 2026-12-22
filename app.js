@@ -55,7 +55,7 @@ document.addEventListener('click', e => {
   const dk = $('#t-dark'); dk.checked = (d.settings.theme || 'dark') === 'dark';
   dk.onchange = () => { const th = dk.checked ? 'dark' : 'light'; applyTheme(th); api.set_setting('theme', th); };
   setStats(d.stats); renderEmpty();
-  $('#dict-info').textContent = 'Sözlük bu cihazda: ~48.000 İngilizce, ~43.000 Türkçe kelime ve ~40.000 örnek cümle. İnternet olmadan çalışır.';
+  $('#dict-info').textContent = 'Sözlük bu cihazda: ~48.000 İngilizce, ~43.000 Türkçe kelime, ~40.000 örnek cümle ve ~12.000 kelimenin eş anlamlıları. İnternet olmadan çalışır.';
   if (api.DESKTOP) { go('translate'); $('#q').focus(); } else go('today');
   netStatus();
   if ('serviceWorker' in navigator && !api.DESKTOP && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -225,6 +225,8 @@ function renderResult(r, pending) {
   else if (r.lookCount >= 2) alert = `<div class="alert warn">${ic('alert')}Bu kelimeye ${r.lookCount} kez baktın — aklında kalmıyor gibi, sözlüğe ekleyelim mi?</div>`;
   const rootHTML = r.root ? `<div><span class="root" data-look="${esc(r.root.word)}"><b>${esc(r.root.word)}</b> kelimesinin ${esc(r.root.kind)} ${ic('arrow')}</span></div>` : '';
   const also = r.alsoSelf && r.alsoSelf.senses.length ? `<div class="sect"><h3>“${esc(r.alsoSelf.word)}” kendi başına</h3>${r.alsoSelf.senses.map(s => `<div class="sense"><div class="p">${esc(s.pos)}</div><div class="t">${esc(s.tr.join(', '))}</div>${s.gloss ? `<div class="g">${esc(s.gloss)}</div>` : ''}</div>`).join('')}</div>` : '';
+  const syn = api.syn(r.en, 8);   // eş anlamlılar: dokununca o kelimeye bakılır
+  const synHTML = syn.length ? `<div class="sect es"><h3>Eş anlamlıları</h3>${syn.map(g => `<div class="pos">${g.pos ? `<b>${esc(g.pos)}</b>` : ''}<div class="chips">${g.items.map(x => `<button class="chip sy" data-look="${esc(x.w)}">${esc(x.w)}${x.tr ? `<i>${esc(x.tr)}</i>` : ''}</button>`).join('')}</div></div>`).join('')}</div>` : '';
   $('#out').innerHTML = `<div class="card result">
     <div class="dir"><i></i>${r.src === 'tr' ? 'Türkçe → İngilizce' : 'İngilizce → Türkçe'} <span class="src">· ${srcLbl}</span></div>
     <div class="hw"><h2>${esc(r.en)}</h2>
@@ -237,7 +239,7 @@ function renderResult(r, pending) {
     ${r.definition && !senses.length ? `<div class="def">“${esc(r.definition)}”</div>` : ''}
     ${pending ? `<div class="loading-line"><span class="dotspin"></span>İnternetten daha fazlası getiriliyor…</div>` : ''}
     ${alert}
-    ${exHTML}${sensesHTML}${altsHTML}${enAlts}${also}
+    ${synHTML}${exHTML}${sensesHTML}${altsHTML}${enAlts}${also}
     <div class="actions">
       ${r.inDict ? `<button class="btn ok" id="addb">${ic('check')}Sözlükte</button>` : `<button class="btn pri" id="addb">${ic('plus')}Sözlüğe ekle ${api.DESKTOP ? '<kbd>Enter</kbd>' : ''}</button>`}
       <input class="note" id="note" placeholder="Kendi notun ya da örnek cümlen (isteğe bağlı)" value="${esc(noteVal != null ? noteVal : (r.note || ''))}">
@@ -306,7 +308,12 @@ $('#main').addEventListener('scroll', hideBubble, { passive: true });
 let wOnly = 'all', wq = '';
 segment('#w-seg', v => { wOnly = v; loadWords(); });
 $('#wq').addEventListener('input', e => { wq = e.target.value; loadWords(); });
+const synLine = (word, max) => {   // ≈ recall · recollect — dokununca anlamı baloncukta
+  const xs = api.syn(word, max).flatMap(g => g.items).slice(0, max);
+  return xs.length ? `<div class="synl" title="Eş anlamlıları"><b>≈</b>${xs.map(x => `<span class="w" data-w="${esc(x.w)}">${esc(x.w)}</span>`).join('<i>·</i>')}</div>` : '';
+};
 async function loadWords() {
+  await api.dataReady;
   const ws = await api.words(wq, wOnly); const n = ST.learnStreak;
   $('#w-lead').textContent = ws.length ? `${ws.length} kelime · her kelimenin cümle içindeki kullanımıyla` : '';
   if (!ws.length) { $('#w-grid').innerHTML = `<div class="card empty" style="grid-column:1/-1"><div class="big">${wq ? 'Sonuç yok' : 'Sözlüğün henüz boş'}</div><p>Çevir bölümünde aklında kalmayan kelimeleri sözlüğe ekle.</p></div>`; return; }
@@ -317,6 +324,7 @@ async function loadWords() {
     return `<div class="wc${w.learned ? ' learned' : ''}">
       <div class="top"><h4>${esc(w.word)}</h4><button class="speak sm" data-say="${esc(w.word)}" aria-label="Dinle">${ic('vol')}</button>${w.phonetic ? `<span class="ph">${esc(w.phonetic)}</span>` : ''}</div>
       <div class="m">${esc(w.meaning)}${altW.length ? ` <span>· ${esc(altW.join(', '))}</span>` : ''}</div>
+      ${synLine(w.word, 4)}
       ${ex}
       ${w.note ? `<div class="usr">${ic('pen')}<span>${esc(w.note)}</span></div>` : ''}
       <div class="foot">${dots}
@@ -381,6 +389,7 @@ async function nextCard() {
       <div class="hw" style="justify-content:center;margin:0"><h2 style="font-size:44px">${esc(w.word)}</h2><button class="speak sm" data-say="${esc(w.word)}" aria-label="Dinle">${ic('vol')}</button></div>
       <div class="meaning">${esc(w.meaning)}</div>
       ${w.alts && w.alts[0] ? `<div class="alt">${esc(w.alts[0][0])}: ${esc(w.alts[0][1].slice(0, 4).join(', '))}</div>` : ''}
+      ${synLine(w.word, 5)}
       ${ex}
     </div></div></div>
     <div class="rv-btns" id="rv-btns"><button class="btn pri" id="rv-show">Cevabı göster ${api.DESKTOP ? '<kbd>Boşluk</kbd>' : ''}</button></div>
@@ -428,6 +437,6 @@ $('#bk-load').onchange = async e => {
 
 /* ---------------- yardımcılar */
 function segment(sel, fn) { $$(sel + ' button').forEach(b => b.onclick = () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v); }); }
-window.UI = { $, $$, esc, ic, sentence, wrapWords, toast, go, setStats, say };
+window.UI = { $, $$, esc, ic, sentence, wrapWords, toast, go, setStats, say, synLine };
 let toastT; function toast(m) { const t = $('#toast'); t.querySelector('span').textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2400); }
 })();

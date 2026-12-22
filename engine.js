@@ -23,11 +23,11 @@ const pyReady = DESKTOP ? new Promise(res => {
 }) : Promise.resolve(null);
 
 /* ------------------------------------------------------------------ veri */
-let EN = null, FORMS = null, TR = null, TRL = null, EX = null, enKeys = null, trKeys = null;
+let EN = null, FORMS = null, TR = null, TRL = null, EX = null, ESA = null, enKeys = null, trKeys = null;   // ESA: eş anlamlılar (syn.json)
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url); return r.json(); }
 const dataReady = (async () => {
-  const [en, tr] = await Promise.all([getJSON('data/en.json'), getJSON('data/tr.json')]);
-  EN = en.w; FORMS = en.forms; TR = tr.w;
+  const [en, tr, es] = await Promise.all([getJSON('data/en.json'), getJSON('data/tr.json'), getJSON('data/syn.json').catch(() => ({ s: {} }))]);
+  EN = en.w; FORMS = en.forms; TR = tr.w; ESA = es.s || {};
   TRL = {}; for (const k in TR) { const l = trLower(k); if (!(l in TRL)) TRL[l] = k; }
   enKeys = Object.keys(EN).map(k => k.toLowerCase()).sort();
   trKeys = Object.keys(TRL).sort();
@@ -517,7 +517,7 @@ const GNOTE = {
 };
 const TOK = /[A-Za-z]+(?:'[A-Za-z]+)?/g;
 // argo / küfür: bu kelimelerin geçtiği cümleler ve Türkçesi böyle olan şıklar hiç kullanılmaz
-const EN_BAD = /\b(fuck\w*|shit\w*|bitch\w*|bastards?|dick|dicks|cocks?|pussy|whores?|sluts?|cunts?|ass|asses|asshole\w*|dumbass\w*|arse\w*|crap\w*|piss\w*|tits?|boobs?|horny|porn\w*|sex\w*|rap(e|ed|es|ist|ing)|nude|naked|bang\w*|screw\w*|damn\w*|wank\w*|nigg\w*|fag\w*|retard\w*|hell|bloody|suck\w*|butt|butts|condoms?|virgin\w*|orgasm\w*|erotic\w*|prostitut\w*|drunk\w*)\b/i;
+const EN_BAD = /\b(fuck\w*|shit\w*|bitch\w*|bastards?|dick|dicks|cocks?|pussy|whores?|sluts?|cunts?|ass|asses|asshole\w*|dumbass\w*|arse\w*|crap\w*|piss\w*|tits?|boobs?|horny|porn\w*|sex\w*|rap(e|ed|es|ist|ing)|nude|naked|bang\w*|screw\w*|damn\w*|wank\w*|nigg\w*|fag\w*|retard\w*|hell|bloody|suck\w*|butt|butts|condoms?|virgin\w*|orgasm\w*|erotic\w*|prostitut\w*|drunk\w*|molest\w*|pervert\w*|incest\w*|pa?edophil\w*|genital\w*|penis\w*|vagina\w*|nipples?|testic\w*|masturbat\w*|brothel\w*|hookers?|pimp\w*|effeminate|queer\w*|dyke\w*|bimbo\w*|tranny)\b/i;
 const TR_BAD = /(^|[^a-zçğıöşü])(sik|sikmek|sikiş\w*|siktir\w*|amcık\w*|göt|götü|orospu\w*|piç|yarak|yarrak|ibne|pezevenk|kahpe|sürtük|taşak\w*|bok|kaltak|fahişe\w*|seks\w*|sevişmek|çıplak|tecavüz\w*)([^a-zçğıöşü]|$)/;
 const TRSTOP = new Set(['bir', 'çok', 'daha', 'gibi', 'olan', 'olarak', 'için', 'ile', 'kendi', 'şey', 'veya', 'yer', 'yerde', 'kimse', 'birini', 'birine', 'bir şey']);
 let GX = null;
@@ -655,18 +655,80 @@ function gramQ(kind, seen) {   // am/is/are, edat, bağlaç… gerçek cümlede
   }
   return null;
 }
+/* ------------------------------------------------------------------ eş anlamlılar (Open English WordNet → data/syn.json) */
+const ES_POS = { n: 'isim', v: 'fiil', a: 'sıfat', r: 'zarf' };
+const trAll = k => EN[k] ? [...split(EN[k][2]), ...EN[k][3].flatMap(s => split(s[2]))] : [];
+function esKey(text) {   // remembered → remember
+  if (!ESA) return null;
+  const low = String(text || '').trim().toLowerCase().replace(/[’‘]/g, "'");
+  if (ESA[low]) return low;
+  for (const x of [...lemmas(low), ...cands(low)]) if (ESA[x]) return x;
+  return null;
+}
+function esOf(text, max = 10) {   // → [{ pos: 'fiil', items: [{ w: 'recall', tr: 'hatırlamak' }] }]
+  const k = esKey(text); if (!k) return [];
+  const tIdx = new Map(); trAll(k).forEach((x, i) => { const l = trLower(x); if (!tIdx.has(l)) tIdx.set(l, i); });
+  const out = []; let left = max;
+  for (const g of ESA[k].split('|')) {
+    if (left <= 0) break;
+    const i = g.indexOf(':'), pos = ES_POS[g.slice(0, i)] || '', ws = g.slice(i + 1).split(',').filter(w => EN[w]).slice(0, left);
+    if (!ws.length) continue;
+    out.push({ pos, items: ws.map(w => ({ w, tr: esTr(w, pos, tIdx) })) });
+    left -= ws.length;
+  }
+  return out;
+}
+function esTr(w, pos, tIdx) {   // eş anlamlının Türkçesi: iki kelimenin de ana anlamlarına en yakın ortak karşılık (happy→fortunate: şanslı); yoksa aynı türdeki ilk anlamı
+  let best = null, bi = 1e9;
+  trAll(w).forEach((x, j) => { const i = tIdx.get(trLower(x)); if (i != null && 2 * i + j < bi) { bi = 2 * i + j; best = x; } });
+  if (best) return best;
+  const s = (EN[w][3] || []).find(x => x[0] === pos && x[2]);
+  return (s ? split(s[2])[0] : split(EN[w][2])[0]) || '';
+}
+let ES_POOL = null;   // hedef kelime yetmezse: eş anlamlısı olan yaygın kelimeler
+const esPool = () => ES_POOL || (ES_POOL = Object.keys(ESA).filter(k => !k.includes(' ') && rankOf(k) <= 9000).map(w => ({ w, m: firstTr(w) })));
+function esQ(tw, M) {   // “remember” kelimesine anlamca en yakın kelime hangisi?
+  const k = esKey(tw); if (!k || !EN[k]) return null;
+  const groups = esOf(k, 10); if (!groups.length) return null;
+  const g0 = groups[0], p = g0.pos;
+  const pool = g0.items.filter(x => !x.w.includes(' ') && rankOf(x.w) <= 20000).slice(0, 3).sort((a, b) => rankOf(a.w) - rankOf(b.w)).slice(0, 2);   // yaygın olanlar
+  if (!pool.length || !p) return null;
+  const ans = rnd(pool).w, near = new Set([k, ...groups.flatMap(g => g.items.map(x => x.w)), ...esOf(ans, 10).flatMap(g => g.items.map(x => x.w))]);
+  const mine = new Set([...trAll(k), ...trAll(ans)].map(trLower));
+  const r = Math.max(rankOf(ans), rankOf(k)), lo = r / 4, hi = Math.max(r * 3, 3000);
+  const cs = mix((gx().buckets.get(p + '|base') || []).filter(x => x[2] >= lo && x[2] <= hi)), out = [];
+  for (const pass of [1, 0]) for (const [t, L] of cs) {   // önce WordNet'te de olan "gerçek" kelimeler
+    if (out.length >= 3) break;
+    if (t !== L || (pass && !ESA[L]) || near.has(L) || out.includes(L) || trAll(L).some(x => mine.has(trLower(x)))) continue;
+    const back = esOf(L, 10).flatMap(g => g.items.map(x => x.w)); if (back.includes(k) || back.includes(ans)) continue;   // çeldirici de eş anlamlı çıkmasın
+    out.push(L);
+  }
+  if (out.length < 3) return null;
+  const o = mix([ans, ...out]), ansTr = g0.items.find(x => x.w === ans).tr;
+  return { t: 'mc', s: `“${k}” kelimesine anlamca en yakın kelime hangisi?`, o, a: o.indexOf(ans), tr: `${k} = ${(M && M.get(k)) || firstTr(k)}`, say: k, tw, id: `s:${k}:${ans}`, u: '_gen', es: 1,
+    e: `*${ans}* = ${ansTr}. Diğer şıklar: ${out.map(d => `${d} (${trFor(d, p)})`).join(' · ')}` };
+}
 function genSet(kind, n, opt = {}) {
   const seen = new Set(opt.seen || []), qs = [], ids = new Set();
   const push = q => { if (!q || ids.has(q.id)) return; ids.add(q.id); if (q.sid != null) seen.add(q.sid); qs.push(q); };
+  if (kind === 'es') {   // eş anlamlısını bul: önce senin kelimelerin, sonra verilen liste, sonra yaygın kelimeler
+    const T = (opt.targets || []).filter(t => t && t.w), M = new Map(T.filter(t => t.m).map(t => [t.w.toLowerCase(), t.m]));
+    const F = new Set((opt.first || []).map(w => w.toLowerCase()));
+    const order = [...mix(T.filter(t => F.has(t.w.toLowerCase()))), ...mix(T.filter(t => !F.has(t.w.toLowerCase()))), ...mix(esPool()).slice(0, 400)];
+    for (const tg of order) { if (qs.length >= n) break; if (!qs.some(q => q.tw.toLowerCase() === tg.w.toLowerCase())) push(esQ(tg.w, M)); }
+    return qs;
+  }
   if (kind === 'kelime') {
     const T = (opt.targets || []).filter(t => t && t.w && t.m);
     const M = new Map(T.map(t => [t.w.toLowerCase(), t.m]));
     const pref = new Set([...M.keys()].filter(l => EN[l]));
-    const nMean = Math.min(n, Math.max(2, Math.round(n * 0.3)));
+    const nMean = Math.min(n, Math.max(2, Math.round(n * 0.3))), nEs = opt.es ? Math.min(2, n - nMean) : 0;
     const F = new Set((opt.first || []).map(w => w.toLowerCase()));   // önce bunlar (senin kelimelerin)
     const order = () => [...mix(T.filter(t => F.has(t.w.toLowerCase()))), ...mix(T.filter(t => !F.has(t.w.toLowerCase())))];
-    for (const tg of order()) { if (qs.length >= n - nMean) break; push(vocabQ(tg, seen, pref, M, opt.same)); }
-    if (qs.length < n - nMean) for (const tg of order()) { if (qs.length >= n - nMean) break; if (!qs.some(q => q.tw === tg.w)) push(vocabQ(tg, new Set(), pref, M, opt.same)); }   // hepsi görüldüyse eskiler tekrar gelebilir
+    const nCloze = n - nMean - nEs;
+    for (const tg of order()) { if (qs.length >= nCloze) break; push(vocabQ(tg, seen, pref, M, opt.same)); }
+    if (qs.length < nCloze) for (const tg of order()) { if (qs.length >= nCloze) break; if (!qs.some(q => q.tw === tg.w)) push(vocabQ(tg, new Set(), pref, M, opt.same)); }   // hepsi görüldüyse eskiler tekrar gelebilir
+    if (nEs) { const k0 = qs.length; for (const tg of order()) { if (qs.length - k0 >= nEs) break; if (!qs.some(q => q.tw === tg.w)) push(esQ(tg.w, M)); } }   // eş anlamlısını bul
     for (const tg of order()) { if (qs.length >= n) break; if (!qs.some(q => q.tw === tg.w)) push(meanQ(tg, T, Math.random() < 0.5 ? 'en' : 'tr', opt.same)); }
     return mix(qs);
   }
@@ -790,5 +852,6 @@ window.Backend = {
   prog: () => Prog.get(), progSave: () => Prog.save(), track: (k, n) => Prog.track(k, n), day: k => Prog.day(k), dayKey,
   async wordOfDay(k) { await dataReady; const w = wordOfDay(k || dayKey()); return Object.assign({ key: w }, await lookupOffline(w)); },
   async gen(kind, n = 10, opt) { await exReady(); return genSet(kind, n, opt); },
+  syn(text, max = 10) { return esOf(text, max); },   // eş anlamlılar; veri yüklenmediyse []
 };
 })();
