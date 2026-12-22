@@ -411,11 +411,13 @@ async function addWord(en, tr, note, details) {
     note: note || (old && old.note) || '',
   });
   await put('words', rec);
+  if (!old) Prog.track('add');
 }
 
 /* ------------------------------------------------------------------ yedek */
 async function exportJSON() {
-  return JSON.stringify({ app: 'ingilizce-sozlugum', v: 1, date: now(), words: await all('words'), history: await all('history') });
+  return JSON.stringify({ app: 'ingilizce-sozlugum', v: 1, date: now(), words: await all('words'), history: await all('history'),
+    ogrenme: Prog._d, ad: Settings.get('ad', '') });
 }
 async function importJSON(text, merge = true) {
   const d = JSON.parse(text);
@@ -428,6 +430,8 @@ async function importJSON(text, merge = true) {
     const rec = Object.assign({}, w, { key }); delete rec.id; if (old) rec.id = old.id;
     await put('words', rec); n++;
   }
+  if (d.ogrenme && typeof d.ogrenme === 'object' && !Object.keys(Prog._d.u || {}).length) { Prog._d = d.ogrenme; Prog.save(); }
+  if (d.ad && !Settings.get('ad')) Settings.set('ad', d.ad);
   if (Array.isArray(d.history) && !(await all('history')).length)
     for (const h of d.history) { const r = Object.assign({}, h, { key: String(h.en || '').toLowerCase() }); delete r.id; await put('history', r); }
   return n;
@@ -473,6 +477,204 @@ const Settings = {
   get(k, def) { return k in this._d ? this._d[k] : def; },
   set(k, v) { this._d[k] = v; localStorage.setItem('ayarlar', JSON.stringify(this._d)); },
 };
+
+/* ------------------------------------------------------------------ öğrenme ilerlemesi + günlük görevler */
+const dayKey = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
+const Prog = {
+  _d: (() => { try { return JSON.parse(localStorage.getItem('ogrenme') || '{}'); } catch (e) { return {}; } })(),
+  get() { const d = this._d; d.u = d.u || {}; d.y = d.y || []; d.g = d.g || {}; return d; },
+  save() { localStorage.setItem('ogrenme', JSON.stringify(this._d)); changed(); },
+  day(k = dayKey()) { const g = this.get().g; return g[k] || (g[k] = {}); },
+  track(key, n = 1) { const t = this.day(); t[key] = (t[key] || 0) + n; this.save(); window.onTrack && window.onTrack(key); },
+};
+let wodList = null;
+function wordOfDay(k) {   // günün kelimesi: tarihe göre seçilir, iki telefonda da aynı kelime çıkar
+  if (!wodList) wodList = Object.keys(EN).filter(w => /^[a-z]{4,}$/.test(w) && EN[w][4] && EN[w][4].length && EN[w][2] && EN[w][1] >= 1500 && EN[w][1] <= 9000).sort();
+  let h = 2166136261; for (const c of 'gk' + k) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return wodList[(h >>> 0) % wodList.length];
+}
+
+/* ------------------------------------------------------------------ sınırsız soru üretici
+ * data/ex.json'daki 41.913 gerçek İngilizce–Türkçe cümleden (Tatoeba) her seferinde yeni boşluk doldurma üretir.
+ * Cümlenin Türkçesi de gösterilir: böylece iki şıkkın birden uyduğu belirsiz sorular çıkmaz. */
+const GROUPS = {
+  be: { w: ['am', 'is', 'are', 'was', 'were'],
+    e: 'I → *am* · he / she / it ve tekil isim → *is* · you / we / they ve çoğul → *are* · geçmişte: I / he / she / it → *was*, you / we / they → *were*.' },
+  do: { w: ['do', 'does', 'did'], neg: ["don't", "doesn't", "didn't"],
+    e: 'Geniş zaman: he / she / it → *does*, diğerleri → *do* · geçmiş zaman: hepsi → *did*. Olumsuzu: don\'t / doesn\'t / didn\'t.' },
+  have: { w: ['have', 'has', 'had'], neg: ["haven't", "hasn't", "hadn't"],
+    e: 'he / she / it → *has*, diğerleri → *have* · geçmiş ve past perfect → *had*.' },
+  edat: { w: ['in', 'on', 'at', 'to', 'for', 'with', 'from', 'by', 'of', 'about'], not: { about: ['of', 'on'], of: ['about'], on: ['about'] } },
+  baglac: { w: ['because', 'although', 'while', 'when', 'if', 'unless', 'until', 'before', 'after', 'but'], noQ: true },
+};
+const GNOTE = {
+  in: 'içinde, -de · ay, yıl, şehir, ülke: in May, in 2020, in Paris', on: 'üstünde · gün ve tarih: on Monday, on 5 May',
+  at: 'nokta gibi düşünülen yer ve saat: at home, at school, at 7 o\'clock', to: '-e, -a (yön): go to school',
+  for: 'için · süre: for two hours', with: 'ile, birlikte', from: '-den, -dan (nereden)', by: 'tarafından · araç: by bus · -e kadar: by Friday',
+  of: '-in, -ın (iyelik, parça): a cup of tea', about: 'hakkında',
+  because: 'çünkü (+ cümle)', although: '-e rağmen, -diği halde (+ cümle)', while: '-ken · oysa', when: '-dığında, -ince',
+  if: 'eğer, -se', unless: '-medikçe (= if … not)', until: '-e kadar', before: '-den önce', after: '-den sonra', but: 'ama, fakat',
+};
+const TOK = /[A-Za-z]+(?:'[A-Za-z]+)?/g;
+// argo / küfür: bu kelimelerin geçtiği cümleler ve Türkçesi böyle olan şıklar hiç kullanılmaz
+const EN_BAD = /\b(fuck\w*|shit\w*|bitch\w*|bastards?|dick|dicks|cocks?|pussy|whores?|sluts?|cunts?|ass|asses|asshole\w*|dumbass\w*|arse\w*|crap\w*|piss\w*|tits?|boobs?|horny|porn\w*|sex\w*|rap(e|ed|es|ist|ing)|nude|naked|bang\w*|screw\w*|damn\w*|wank\w*|nigg\w*|fag\w*|retard\w*|hell|bloody|suck\w*|butt|butts|condoms?|virgin\w*|orgasm\w*|erotic\w*|prostitut\w*|drunk\w*)\b/i;
+const TR_BAD = /(^|[^a-zçğıöşü])(sik|sikmek|sikiş\w*|siktir\w*|amcık\w*|göt|götü|orospu\w*|piç|yarak|yarrak|ibne|pezevenk|kahpe|sürtük|taşak\w*|bok|kaltak|fahişe\w*|seks\w*|sevişmek|çıplak|tecavüz\w*)([^a-zçğıöşü]|$)/;
+const TRSTOP = new Set(['bir', 'çok', 'daha', 'gibi', 'olan', 'olarak', 'için', 'ile', 'kendi', 'şey', 'veya', 'yer', 'yerde', 'kimse', 'birini', 'birine', 'bir şey']);
+let GX = null;
+const posOf = k => (EN[k] && EN[k][3] && EN[k][3][0] && EN[k][3][0][0]) || '';
+const rankOf = k => (EN[k] && EN[k][1]) || 1e6;
+const firstTr = k => split(EN[k] && EN[k][2]).slice(0, 2).join(', ').replace(/\s+/g, ' ');
+function trFor(L, p, M) {   // M: elle yazılmış anlamlar (YDS listesi, senin kelimelerin)
+  if (M && M.has(L)) return M.get(L);
+  const s = ((EN[L] && EN[L][3]) || []).find(x => x[0] === p && x[2]);
+  return s ? split(s[2]).slice(0, 2).join(', ').replace(/\s+/g, ' ') : firstTr(L);
+}
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const rnd = a => a[Math.floor(Math.random() * a.length)];
+function mix(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function lemmaOf(t) { if (FORMS[t] && EN[FORMS[t]]) return FORMS[t]; return lemmas(t)[0] || null; }
+function formOf(t, L) {
+  if (t === L) return 'base';
+  if (FORMS[t] === L) return 'irr';
+  if (t.endsWith('ing')) return 'ing';
+  if (t.endsWith('ed')) return 'ed';
+  if (t.endsWith('s')) return 's';
+  if (t.endsWith('est')) return 'est';
+  if (t.endsWith('er')) return 'er';
+  return '';
+}
+const toksOf = en => en.replace(/[’‘]/g, "'").match(TOK) || [];
+function gx() {   // ilk kullanımda bir kez: kelime → cümleler dizini ve şık kovaları
+  if (GX) return GX;
+  const by = new Map(), cap = new Map(), bi = new Map(), REV = {}, PREP = new Set(GROUPS.edat.w);
+  for (const f in FORMS) (REV[FORMS[f]] = REV[FORMS[f]] || []).push(f);
+  for (let i = 0; i < EX.length; i++) {
+    const [en, tr] = EX[i]; if (!tr || /["()\d]|--/.test(en) || EN_BAD.test(en) || TR_BAD.test(trLower(tr))) continue;
+    const toks = toksOf(en); if (toks.length < 4 || toks.length > 16) continue;
+    if (tr.split(/\s+/).length < toks.length * 0.45) continue;   // Türkçesi eksik çevrilmiş olabilir
+    const seen = new Set();
+    toks.forEach((t0, j) => {
+      const t = t0.toLowerCase();
+      if (j > 0 && t0[0] !== t[0]) cap.set(t, (cap.get(t) || 0) + 1);
+      if (j > 0 && PREP.has(t)) { const k = toks[j - 1].toLowerCase() + ' ' + t; bi.set(k, (bi.get(k) || 0) + 1); }
+      if (seen.has(t)) return; seen.add(t);
+      let a = by.get(t); if (!a) by.set(t, a = []); a.push(i);
+    });
+  }
+  const buckets = new Map();
+  for (const [t, ids] of by) {
+    if (t.length < 3 || t.includes("'") || FW[t] || (cap.get(t) || 0) * 2 > ids.length) continue;   // özel isimleri (Tom, Paris…) at
+    const L = lemmaOf(t); if (!L || FW[L] || !EN[L][2] || EN_BAD.test(t) || EN_BAD.test(L) || TR_BAD.test(trLower(EN[L][2]))) continue;
+    const f = formOf(t, L), p = f === 'ing' || f === 'ed' ? 'fiil' : posOf(L);
+    if (!f || !p) continue;
+    const key = p + '|' + f; let b = buckets.get(key); if (!b) buckets.set(key, b = []);
+    b.push([t, L, rankOf(L)]);
+  }
+  return (GX = { by, buckets, REV, cap, bi });
+}
+function formsOf(L) {   // remember → remember, remembers, remembered, remembering
+  const { by, REV, cap } = gx(), last = L[L.length - 1], e = L.replace(/e$/, ''), y = L.replace(/y$/, 'i');
+  const c = [L, L + 's', L + 'es', L + 'd', L + 'ed', L + 'ing', e + 'ing', e + 'ed', y + 'es', y + 'ed', L + last + 'ed', L + last + 'ing',
+    L + 'r', L + 'er', L + 'st', L + 'est', y + 'er', y + 'est', ...(REV[L] || [])];
+  return [...new Set(c)].filter(x => by.has(x) && (cap.get(x) || 0) * 2 <= by.get(x).length && (x === L || lemmaOf(x) === L));
+}
+function trStems(m) {   // "terk etmek, bırakmak" → ["terk", "bıra"] : Türkçe cümlede bu anlamın geçtiğini yoklamak için
+  const out = [];
+  for (let p of String(m || '').split(/[,;|/]/)) {
+    p = trLower(p).replace(/\(.*?\)/g, ' ').replace(/[^a-zçğıöşüâîû\s]/g, ' ').trim(); if (!p) continue;
+    const ws = p.split(/\s+/).filter(x => x.length >= 3 && !TRSTOP.has(x)); if (!ws.length) continue;
+    const w = ws.length === 1 ? ws[0].replace(/(mek|mak)$/, '') : ws[0];
+    if (w.length >= 4) out.push(w.slice(0, Math.min(5, Math.max(4, w.length - 1))));
+  }
+  return [...new Set(out)];
+}
+const trHas = (tr, stems) => { const tt = trLower(tr).split(/[^a-zçğıöşüâîû]+/); return tt.some(t => stems.some(s => t.startsWith(s))); };
+const capOf = (surf, x) => surf[0] !== surf[0].toLowerCase() ? x[0].toUpperCase() + x.slice(1) : x;
+const blankOut = (en, surf) => en.replace(/[’‘]/g, "'").replace(new RegExp(`(^|[^A-Za-z'])${escRe(surf)}(?![A-Za-z'])`), '$1----');
+function distractors(f, L, p, fo, toks, pref, mean, same) {   // aynı tür ve biçimde, benzer zorlukta, anlamı farklı kelimeler
+  const { buckets } = gx(), b = buckets.get(p + '|' + fo) || [];
+  const r = rankOf(L), lo = r / 3, hi = Math.max(r * 3, 2500);
+  const inS = new Set(toks.map(t => t.toLowerCase()));
+  const my = new Set([...split(EN[L][2]), ...String(mean || '').split(/[,;|/]/)].map(x => trLower(x.trim())).filter(Boolean));
+  const ok = ([t, Lt], out) => t !== f && Lt !== L && !inS.has(t) && !out.some(o => o[1] === Lt) && !split(EN[Lt][2]).some(x => my.has(trLower(x))) && !(same && same(L, Lt));
+  const out = [];
+  if (pref) for (const x of mix(b.filter(x => pref.has(x[1])))) { if (out.length >= 2) break; if (ok(x, out)) out.push(x); }
+  for (const x of mix(b.filter(x => x[2] >= lo && x[2] <= hi))) { if (out.length >= 3) break; if (ok(x, out)) out.push(x); }
+  return out;
+}
+function vocabQ(tg, seen, pref, M, same) {   // kelimeyi gerçek bir cümlede boşluk yap
+  const L = tg.w.toLowerCase().trim();
+  if (L.includes(' ') || !EN[L]) return null;
+  const { by } = gx(), forms = formsOf(L); if (!forms.length) return null;
+  const stems = trStems(tg.m + '|' + (EN[L][2] || ''));
+  const cand = [];
+  for (const f of forms) for (const i of by.get(f)) if (!seen.has(i)) cand.push([i, f]);
+  for (const [i, f] of mix(cand).slice(0, 80)) {
+    const [en, tr] = EX[i], toks = toksOf(en);
+    if (toks.filter(t => t.toLowerCase() === f).length !== 1) continue;
+    if (stems.length && !trHas(tr, stems)) continue;   // cümlede başka bir anlamı kullanılmış olabilir
+    const surf = toks.find(t => t.toLowerCase() === f), fo = formOf(f, L), p = fo === 'ing' || fo === 'ed' ? 'fiil' : posOf(L);
+    const ds = distractors(f, L, p, fo, toks, pref, tg.m, same); if (ds.length < 3) continue;
+    const o = mix([f, ...ds.map(d => d[0])]).map(x => capOf(surf, x));
+    return { t: 'mc', s: blankOut(en, surf), o, a: o.indexOf(capOf(surf, f)), tr, sid: i, tw: tg.w, id: `g:${i}:${f}`, u: '_gen',
+      e: `*${f}*${f !== L ? ` (${L})` : ''} = ${tg.m || firstTr(L)}. Diğer şıklar: ${ds.map(d => `${d[0]} (${trFor(d[1], p, M)})`).join(' · ')}` };
+  }
+  return null;
+}
+const shortM = m => String(m).split(/[,;|]/).map(s => s.trim()).filter(Boolean).slice(0, 2).join(', ');
+const mKeys = m => String(m).split(/[,;|]/).map(s => trLower(s.replace(/\(.*?\)/g, '').trim())).filter(Boolean);
+function meanQ(tg, list, dir, same) {   // anlam sorusu: EN → TR ya da TR → EN
+  const mine = new Set(mKeys(tg.m)), pos = w => posOf(w.toLowerCase()), tp = pos(tg.w);
+  const others = mix(list.filter(x => x.w.toLowerCase() !== tg.w.toLowerCase() && !mKeys(x.m).some(k => mine.has(k)) && !(same && same(tg.w, x.w))))
+    .sort((a, b) => (pos(b.w) === tp) - (pos(a.w) === tp));
+  const pick = []; for (const x of others) { if (pick.length >= 3) break; if (!pick.some(p => shortM(p.m) === shortM(x.m) || p.w === x.w)) pick.push(x); }
+  if (pick.length < 3) return null;
+  const o = mix([tg, ...pick]);
+  return dir === 'en'
+    ? { t: 'mc', s: `“${tg.w}” kelimesinin anlamı hangisi?`, o: o.map(x => shortM(x.m)), a: o.indexOf(tg), say: tg.w, tw: tg.w, id: `m:${tg.w}`, u: '_gen', e: `*${tg.w}* = ${tg.m}` }
+    : { t: 'mc', s: `“${shortM(tg.m)}” İngilizcesi hangisi?`, o: o.map(x => x.w), a: o.indexOf(tg), tw: tg.w, id: `t:${tg.w}`, u: '_gen', e: `*${tg.w}* = ${tg.m}` };
+}
+function gramQ(kind, seen) {   // am/is/are, edat, bağlaç… gerçek cümlede
+  const G = GROUPS[kind]; if (!G) return null;
+  const { by } = gx(), pool = G.neg && Math.random() < 0.3 ? G.neg : G.w;
+  for (let tries = 0; tries < 60; tries++) {
+    const ans = rnd(pool), ids = by.get(ans); if (!ids) continue;
+    const i = rnd(ids); if (seen.has(i)) continue;
+    const [en, tr] = EX[i]; if (G.noQ && /\?\s*$/.test(en)) continue;
+    const toks = toksOf(en), low = toks.map(t => t.toLowerCase()); if (low.filter(t => t === ans).length !== 1) continue;
+    const j = low.indexOf(ans), pw = low[j - 1] || '', nt = low[j + 1] || '';
+    if (kind === 'edat' && ans === 'to' && nt && EN[nt] && posOf(nt) === 'fiil' && lemmaOf(nt) === nt) continue;   // mastar: want to go
+    if (kind === 'baglac' && (!nt || (ans === 'after' && nt === 'all') || (ans === 'but' && /^(nothing|anything|all|everyone|everything|anyone|nobody|last)$/.test(pw)))) continue;
+    const surf = toks[j], not = (G.not && G.not[ans]) || [];
+    const alt = x => kind === 'edat' && pw && (gx().bi.get(pw + ' ' + x) || 0) >= 2;   // "get at" / "get to": ikisi de olabilir
+    const others = mix(pool.filter(x => x !== ans && !not.includes(x) && !alt(x))).slice(0, 3);
+    if (others.length < Math.min(3, pool.length - 1)) continue;
+    const o = mix([ans, ...others]).map(x => capOf(surf, x));
+    return { t: 'mc', s: blankOut(en, surf), o, a: o.indexOf(capOf(surf, ans)), tr, sid: i, id: `g:${i}:${ans}`, u: '_gen',
+      e: G.e || `*${ans}*: ${GNOTE[ans] || ''}` };
+  }
+  return null;
+}
+function genSet(kind, n, opt = {}) {
+  const seen = new Set(opt.seen || []), qs = [], ids = new Set();
+  const push = q => { if (!q || ids.has(q.id)) return; ids.add(q.id); if (q.sid != null) seen.add(q.sid); qs.push(q); };
+  if (kind === 'kelime') {
+    const T = (opt.targets || []).filter(t => t && t.w && t.m);
+    const M = new Map(T.map(t => [t.w.toLowerCase(), t.m]));
+    const pref = new Set([...M.keys()].filter(l => EN[l]));
+    const nMean = Math.min(n, Math.max(2, Math.round(n * 0.3)));
+    const F = new Set((opt.first || []).map(w => w.toLowerCase()));   // önce bunlar (senin kelimelerin)
+    const order = () => [...mix(T.filter(t => F.has(t.w.toLowerCase()))), ...mix(T.filter(t => !F.has(t.w.toLowerCase())))];
+    for (const tg of order()) { if (qs.length >= n - nMean) break; push(vocabQ(tg, seen, pref, M, opt.same)); }
+    if (qs.length < n - nMean) for (const tg of order()) { if (qs.length >= n - nMean) break; if (!qs.some(q => q.tw === tg.w)) push(vocabQ(tg, new Set(), pref, M, opt.same)); }   // hepsi görüldüyse eskiler tekrar gelebilir
+    for (const tg of order()) { if (qs.length >= n) break; if (!qs.some(q => q.tw === tg.w)) push(meanQ(tg, T, Math.random() < 0.5 ? 'en' : 'tr', opt.same)); }
+    return mix(qs);
+  }
+  const kinds = kind.split(',');
+  for (let t = 0; qs.length < n && t < n * 5; t++) push(gramQ(kinds[t % kinds.length], seen));
+  for (let t = 0; qs.length < n && t < n * 5; t++) push(gramQ(kinds[t % kinds.length], new Set()));   // hepsi görüldüyse
+  return qs;
+}
 
 /* ------------------------------------------------------------------ arayüzün kullandığı API */
 const cache = new Map();
@@ -569,7 +771,7 @@ window.Backend = {
     let became = false;
     if (ok) { w.correct++; w.streak++; if (w.streak >= LEARN_STREAK && !w.learned) { w.learned = 1; became = true; } }
     else { w.wrong++; w.streak = 0; w.learned = 0; }
-    w.last_review = now(); await put('words', w);
+    w.last_review = now(); await put('words', w); Prog.track('rv');
     return { learnedNow: became, streak: w.streak, stats: await stats() };
   },
   async csv() {
@@ -585,5 +787,8 @@ window.Backend = {
   async set_setting(k, v) { Settings.set(k, v); if (DESKTOP && py) await py.set_setting(k, v); },
   getSetting: (k, d) => Settings.get(k, d),
   py: () => py,
+  prog: () => Prog.get(), progSave: () => Prog.save(), track: (k, n) => Prog.track(k, n), day: k => Prog.day(k), dayKey,
+  async wordOfDay(k) { await dataReady; const w = wordOfDay(k || dayKey()); return Object.assign({ key: w }, await lookupOffline(w)); },
+  async gen(kind, n = 10, opt) { await exReady(); return genSet(kind, n, opt); },
 };
 })();

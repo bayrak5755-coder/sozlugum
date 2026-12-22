@@ -56,8 +56,7 @@ document.addEventListener('click', e => {
   dk.onchange = () => { const th = dk.checked ? 'dark' : 'light'; applyTheme(th); api.set_setting('theme', th); };
   setStats(d.stats); renderEmpty();
   $('#dict-info').textContent = 'Sözlük bu cihazda: ~48.000 İngilizce, ~43.000 Türkçe kelime ve ~40.000 örnek cümle. İnternet olmadan çalışır.';
-  if (!api.DESKTOP && !matchMedia('(max-width:820px)').matches) $('#q').focus();
-  if (api.DESKTOP) $('#q').focus();
+  if (api.DESKTOP) { go('translate'); $('#q').focus(); } else go('today');
   netStatus();
   if ('serviceWorker' in navigator && !api.DESKTOP && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
@@ -106,13 +105,16 @@ function setupVoices(d) {
 /* ---------------- gezinme */
 $$('nav button').forEach(b => b.onclick = () => go(b.dataset.p));
 function go(p) {
-  $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  const same = page() === p;
+  $$('nav button').forEach(b => { b.classList.toggle('on', b.dataset.p === p); b.classList.toggle('on2', (b.dataset.alt || '') === p); });
   $$('.page').forEach(s => s.classList.toggle('on', s.id === 'p-' + p));
   hideBubble(); closeSugg(); $('#main').scrollTop = 0;
   if (p === 'words') loadWords();
   if (p === 'history') loadHistory();
   if (p === 'review') nextCard();
+  window.Ogren && window.Ogren.show(p, same);
 }
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
 const page = () => $('.page.on').id.slice(2);
 
 /* ---------------- ÇEVİR + öneriler */
@@ -193,7 +195,8 @@ function renderEmpty() {
       <div class="tip"><b>İnternetsiz çalışır</b>Sözlük ve cümleler cihazında. İnternet varsa sonuçlar Google ile zenginleşir.</div>
       <div class="tip"><b>Kartlarla tekrar</b>Eklediğin kelimeler Tekrar bölümünde karşına çıkar.</div>
     </div>
-    ${rec.length ? `<div class="recent"><div class="sect"><h3>Son baktıkların</h3></div><div class="chips">${rec.map(r => `<button class="chip" data-look="${esc(r.en)}">${esc(r.en)}</button>`).join('')}</div></div>` : ''}
+    ${rec.length ? `<div class="recent"><div class="sect"><h3>Son baktıkların</h3></div><div class="chips">${rec.map(r => `<button class="chip" data-look="${esc(r.en)}">${esc(r.en)}</button>`).join('')}</div>
+      <button class="linkbtn" data-go="history">${ic('clock')}Tüm geçmiş</button></div>` : ''}
   </div>`;
 }
 function renderResult(r, pending) {
@@ -425,5 +428,6 @@ $('#bk-load').onchange = async e => {
 
 /* ---------------- yardımcılar */
 function segment(sel, fn) { $$(sel + ' button').forEach(b => b.onclick = () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v); }); }
+window.UI = { $, $$, esc, ic, sentence, wrapWords, toast, go, setStats, say };
 let toastT; function toast(m) { const t = $('#toast'); t.querySelector('span').textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2400); }
 })();
