@@ -1,0 +1,12 @@
+# Sözlüğüm
+
+İnternetsiz çalışan İngilizce kelime defteri ve alıştırma uygulaması (PWA).
+
+- Çevrimdışı İngilizce ⇄ Türkçe sözlük, örnek cümleler, okunuş
+- Kelime defteri ve kartlarla tekrar
+- Günlük görevler, dilbilgisi alıştırmaları, okuma parçaları, YDS soru tipleri
+- Gerçek cümlelerden her seferinde yeni boşluk doldurma soruları
+
+iPhone'a kurmak için: Safari'de aç → Paylaş → Ana Ekrana Ekle. İlk açılıştan sonra internet gerekmez.
+
+Kaynaklar: [WikDict](https://www.wikdict.com/) (Vikisözlük, CC BY-SA 4.0) · [Tatoeba](https://tatoeba.org/) cümleleri (CC BY 2.0 FR) · [ipa-dict](https://github.com/open-dict-data/ipa-dict) okunuşları (MIT). Ders ve alıştırma metinleri bu proje için yazılmıştır.
