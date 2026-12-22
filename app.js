@@ -11,6 +11,29 @@ let ST = { settings: {}, learnStreak: 5 }, cur = null, curFor = '', rid = 0, typ
 if (api.DESKTOP) document.body.classList.add('desktop');
 if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.body.classList.add('standalone');
 
+/* iPhone ana ekran uygulamasında iOS'un bilinen hatası (WebKit 237961, 254868, 313800): klavye açılıp kapanınca, uygulamaya
+   geri dönünce ya da bazen açılışta sayfa ekrandan saat çubuğu kadar kısa kalıyor ve en altta boş bir şerit oluşuyor.
+   1) Klavye kapanınca / uygulamaya dönünce sayfayı bir anlığına gizleyip iOS'a ekranı yeniden ölçtür.
+   2) Şerit yine de kalırsa html.kisa: şerit menüyle aynı renkte (style.css) ve menü ev çubuğu boşluğunu ikinci kez bırakmıyor. */
+if (navigator.standalone === true && /iPhone|iPod/.test(navigator.userAgent)) {
+  const de = document.documentElement, yaziyor = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input,textarea,select')); };
+  const eksik = () => (innerWidth > innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) - innerHeight;
+  const olc = () => { if (!yaziyor()) de.classList.toggle('kisa', eksik() > 20); };
+  let bosuna = 0;   // üst üste işe yaramayan deneme sayısı: iOS bu sürümde izin vermiyorsa boşuna uğraşma
+  const onar = () => {
+    if (yaziyor() || eksik() <= 20 || bosuna >= 3) return olc();
+    const m = $('#main'), y = m ? m.scrollTop : 0, b = document.body;
+    b.style.display = 'none'; void b.offsetHeight; b.style.display = '';   // sayfa yüksekliği bir anlığına sıfırlanır → iOS yeniden ölçer
+    if (m) m.scrollTop = y;
+    setTimeout(() => { bosuna = eksik() > 20 ? bosuna + 1 : 0; olc(); }, 260);
+  };
+  addEventListener('resize', olc);
+  document.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('input,textarea,select')) setTimeout(onar, 140); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(onar, 300); });
+  addEventListener('load', () => setTimeout(onar, 300));
+  olc();
+}
+
 /* ---------------- cümleyi tıklanabilir kelimelere böl */
 function wrapWords(text, extra = '') {
   return text.split(/([A-Za-z][A-Za-z'’]*(?:-[A-Za-z]+)*)/).map((t, i) => i % 2 ? `<span class="w${extra}" data-w="${esc(t)}">${esc(t)}</span>` : esc(t)).join('');
